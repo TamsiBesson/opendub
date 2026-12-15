@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "OpenDub — doublage IA des vidéos YouTube",
+  "short_name": "OpenDub",
+  "version": "0.1.0",
+  "description": "Double en direct les vidéos YouTube (y compris intégrées, comme sur Udacity) : sous-titres traduits par ton LLM, lus par une voix naturelle. Avec ta propre clé d'API.",
+  "permissions": ["storage", "unlimitedStorage"],
+  "host_permissions": [
+    "https://api.anthropic.com/*",
+    "https://api.openai.com/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.elevenlabs.io/*"
+  ],
+  "optional_host_permissions": ["https://*/*"],
+  "background": {
+    "service_worker": "src/background.js"
+  },
+  "action": {
+    "default_title": "OpenDub : réglages"
+  },
+  "options_page": "options.html",
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*", "https://www.youtube-nocookie.com/*"],
+      "js": ["src/hook.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://www.youtube.com/*", "https://www.youtube-nocookie.com/*"],
+      "js": ["src/defaults.js", "src/captions.js", "src/scheduler.js", "src/content.js"],
+      "css": ["src/overlay.css"],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ]
+}

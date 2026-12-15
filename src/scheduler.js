@@ -1,0 +1,132 @@
+// Synchronise les clips de voix avec la vidéo : déclenche chaque phrase à son instant,
+// accélère légèrement la voix (hauteur préservée) si elle dépasse son créneau,
+// et suit pause, lecture, saut dans la vidéo et changement de vitesse.
+(function (root) {
+  'use strict';
+
+  class DubScheduler {
+    /**
+     * @param {object} o
+     * @param {HTMLVideoElement} o.video
+     * @param {Array<{id:number,start:number,slotEnd:number}>} o.segments
+     * @param {(id:number) => ({url:string,duration:number}|null)} o.getClip
+     * @param {number} [o.maxSpeedup=1.3]
+     * @param {number} [o.lateSkip=2]  secondes de retard max avant d'abandonner une phrase
+     * @param {(kind:string, info:any) => void} [o.onEvent]
+     */
+    constructor(o) {
+      this.video = o.video;
+      this.segments = o.segments;
+      this.getClip = o.getClip;
+      this.maxSpeedup = o.maxSpeedup || 1.3;
+      this.lateSkip = o.lateSkip || 2;
+      this.onEvent = o.onEvent || (() => {});
+      this.queue = [];
+      this.current = null;
+      this.next = 0;
+      this.running = false;
+
+      this._onSeek = () => { this._stopAudio(); this._resetPointer(); };
+      this._onPause = () => { if (this.current) this.current.audio.pause(); };
+      this._onPlay = () => { if (this.current) this.current.audio.play().catch(() => {}); };
+      this._onRate = () => {
+        if (this.current) this.current.audio.playbackRate = (this.video.playbackRate || 1) * this.current.rel;
+      };
+    }
+
+    start() {
+      this.running = true;
+      this._resetPointer();
+      this.video.addEventListener('seeking', this._onSeek);
+      this.video.addEventListener('pause', this._onPause);
+      this.video.addEventListener('play', this._onPlay);
+      this.video.addEventListener('ratechange', this._onRate);
+      this.timer = setInterval(() => this._tick(), 60);
+    }
+
+    stop() {
+      this.running = false;
+      clearInterval(this.timer);
+      this.video.removeEventListener('seeking', this._onSeek);
+      this.video.removeEventListener('pause', this._onPause);
+      this.video.removeEventListener('play', this._onPlay);
+      this.video.removeEventListener('ratechange', this._onRate);
+      this._stopAudio();
+    }
+
+    // Index de la phrase en cours ou à venir (utile pour le préchargement).
+    indexAt(t) {
+      let i = 0;
+      while (i < this.segments.length && this.segments[i].slotEnd <= t) i++;
+      return i;
+    }
+
+    _resetPointer() {
+      const t = this.video.currentTime;
+      let i = 0;
+      while (i < this.segments.length && this.segments[i].start < t - 0.25) i++;
+      this.next = i;
+    }
+
+    _tick() {
+      if (!this.running || this.video.paused || this.video.seeking) return;
+      const t = this.video.currentTime;
+      while (this.next < this.segments.length) {
+        const seg = this.segments[this.next];
+        if (seg.start > t) break;
+        const late = t - seg.start;
+        const clip = this.getClip(seg.id);
+        if (!clip) {
+          // voix pas encore prête : on attend un peu, puis on abandonne cette phrase
+          if (late > this.lateSkip) { this.next++; this.onEvent('skip', seg); continue; }
+          break;
+        }
+        this.next++;
+        if (late > this.lateSkip + 1) { this.onEvent('skip', seg); continue; }
+        if (this.current) this.queue.push({ seg, clip });
+        else this._play(seg, clip);
+      }
+    }
+
+    _play(seg, clip) {
+      const base = this.video.playbackRate || 1;
+      // temps vidéo encore disponible avant la phrase suivante
+      const avail = Math.max(seg.slotEnd - this.video.currentTime, 0.3);
+      const rel = Math.min(Math.max(clip.duration / avail, 1), this.maxSpeedup);
+      const audio = new Audio(clip.url);
+      audio.preservesPitch = true;
+      audio.playbackRate = base * rel;
+      this.current = { seg, clip, audio, rel };
+      const done = () => {
+        if (this.current && this.current.audio === audio) {
+          this.current = null;
+          this._drain();
+        }
+      };
+      audio.onended = done;
+      audio.onerror = done;
+      audio.play().catch((err) => { this.onEvent('error', err); done(); });
+    }
+
+    _drain() {
+      while (this.queue.length) {
+        const q = this.queue.shift();
+        if (this.video.currentTime - q.seg.start > this.lateSkip + 2) { this.onEvent('skip', q.seg); continue; }
+        this._play(q.seg, q.clip);
+        return;
+      }
+    }
+
+    _stopAudio() {
+      if (this.current) {
+        this.current.audio.pause();
+        this.current.audio.removeAttribute('src');
+      }
+      this.current = null;
+      this.queue = [];
+    }
+  }
+
+  root.OpenDubScheduler = DubScheduler;
+  if (typeof module !== 'undefined' && module.exports) module.exports = DubScheduler;
+})(typeof self !== 'undefined' ? self : this);
