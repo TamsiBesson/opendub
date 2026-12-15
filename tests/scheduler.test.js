@@ -1,4 +1,4 @@
-// Simulation du planificateur avec une fausse vidéo et un faux Audio : node tests/scheduler.test.js
+// Scheduler simulation with a fake video and a fake Audio: node tests/scheduler.test.js
 const assert = require('assert');
 const played = [];
 global.Audio = class {
@@ -22,30 +22,30 @@ const segments = [
 const clips = { 0: { url: 'a', duration: 2 }, 1: { url: 'b', duration: 3.6 }, 2: null };
 const skips = [];
 const s = new Scheduler({ video, segments, getClip: (id) => clips[id], maxSpeedup: 1.3, onEvent: (k, seg) => k === 'skip' && skips.push(seg.id) });
-s.start(); clearInterval(s.timer); // on pilote _tick à la main
+s.start(); clearInterval(s.timer); // drive _tick by hand
 
 s._tick();
 assert.strictEqual(played.length, 1); assert.strictEqual(played[0].url, 'a');
-assert.strictEqual(played[0].playbackRate, 1, 'clip court : vitesse normale');
+assert.strictEqual(played[0].playbackRate, 1, 'short clip: normal speed');
 played[0].onended();
 
 video.currentTime = 3; s._tick();
 assert.strictEqual(played[1].url, 'b');
-assert.ok(Math.abs(played[1].playbackRate - 1.2) < 1e-9, 'clip de 3,6 s dans 3 s : x1,2');
+assert.ok(Math.abs(played[1].playbackRate - 1.2) < 1e-9, '3.6 s clip in a 3 s slot: x1.2');
 played[1].onended();
 
-video.currentTime = 7; s._tick();              // clip 2 pas prêt, 1 s de retard : on attend
+video.currentTime = 7; s._tick();              // clip 2 not ready, 1 s late: wait
 assert.strictEqual(played.length, 2); assert.deepStrictEqual(skips, []);
-video.currentTime = 8.5; s._tick();            // 2,5 s de retard > 2 : abandon
+video.currentTime = 8.5; s._tick();            // 2.5 s late > 2: drop
 assert.deepStrictEqual(skips, [2]);
 
-// saut en arrière : la phrase 1 est rejouée
+// seek backwards: sentence 1 plays again
 video.currentTime = 2.9; listeners.seeking(); video.currentTime = 3.05; s._tick();
 assert.strictEqual(played[2].url, 'b');
 
-// vidéo en x1,5 : la voix suit la vitesse de la vidéo
+// video at x1.5: the voice follows the video speed
 played[2].onended();
 video.playbackRate = 1.5; video.currentTime = 0; listeners.seeking(); s._tick();
 assert.ok(Math.abs(played[3].playbackRate - 1.5) < 1e-9);
 s.stop();
-console.log('✔ planificateur OK');
+console.log('✔ scheduler OK');

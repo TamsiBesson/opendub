@@ -16,7 +16,7 @@
     }
   }
 
-  // Les deux champs "openaiKey" (traduction et voix) restent synchronisés.
+  // The two "openaiKey" fields (translation and voice) stay in sync.
   form.addEventListener('input', (e) => {
     if (e.target.name === 'openaiKey') {
       for (const el of form.querySelectorAll('[name="openaiKey"]')) if (el !== e.target) el.value = e.target.value;
@@ -40,24 +40,24 @@
       if (!el) continue;
       out[k] = NUMERIC.has(k) ? Number(el.value) : el.value.trim();
     }
-    // Un endpoint compatible OpenAI hors api.openai.com demande une autorisation d'accès explicite.
+    // An OpenAI-compatible endpoint other than api.openai.com needs an explicit host permission.
     if (out.translateProvider === 'openai' && out.openaiBase) {
       try {
         const origin = new URL(out.openaiBase).origin;
         if (origin !== 'https://api.openai.com') {
           const ok = await chrome.permissions.request({ origins: [origin + '/*'] });
-          if (!ok) return say('Autorisation refusée pour ' + origin);
+          if (!ok) return say('Permission denied for ' + origin);
         }
       } catch (_) {
-        return say('URL de base invalide');
+        return say('Invalid base URL');
       }
     }
     await chrome.storage.local.set(out);
-    say('Réglages enregistrés ✔');
+    say('Settings saved ✔');
   });
 
   document.getElementById('clear').addEventListener('click', () => {
-    chrome.runtime.sendMessage({ type: 'clearCache' }, (res) => say(res && res.ok ? 'Cache vidé ✔' : 'Erreur : ' + (res && res.error)));
+    chrome.runtime.sendMessage({ type: 'clearCache' }, (res) => say(res && res.ok ? 'Cache cleared ✔' : 'Error: ' + (res && res.error)));
   });
 
   load();

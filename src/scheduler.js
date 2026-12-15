@@ -1,6 +1,6 @@
-// Synchronise les clips de voix avec la vidéo : déclenche chaque phrase à son instant,
-// accélère légèrement la voix (hauteur préservée) si elle dépasse son créneau,
-// et suit pause, lecture, saut dans la vidéo et changement de vitesse.
+// Syncs voice clips with the video: fires each sentence at its timestamp,
+// slightly speeds up the voice (pitch preserved) when it overruns its slot,
+// and follows pause, play, seeking and playback-rate changes.
 (function (root) {
   'use strict';
 
@@ -11,7 +11,7 @@
      * @param {Array<{id:number,start:number,slotEnd:number}>} o.segments
      * @param {(id:number) => ({url:string,duration:number}|null)} o.getClip
      * @param {number} [o.maxSpeedup=1.3]
-     * @param {number} [o.lateSkip=2]  secondes de retard max avant d'abandonner une phrase
+     * @param {number} [o.lateSkip=2]  max lateness in seconds before a sentence is dropped
      * @param {(kind:string, info:any) => void} [o.onEvent]
      */
     constructor(o) {
@@ -54,7 +54,7 @@
       this._stopAudio();
     }
 
-    // Index de la phrase en cours ou à venir (utile pour le préchargement).
+    // Index of the current or upcoming sentence (used for prefetching).
     indexAt(t) {
       let i = 0;
       while (i < this.segments.length && this.segments[i].slotEnd <= t) i++;
@@ -77,7 +77,7 @@
         const late = t - seg.start;
         const clip = this.getClip(seg.id);
         if (!clip) {
-          // voix pas encore prête : on attend un peu, puis on abandonne cette phrase
+          // voice not ready yet: wait a little, then drop this sentence
           if (late > this.lateSkip) { this.next++; this.onEvent('skip', seg); continue; }
           break;
         }
@@ -90,7 +90,7 @@
 
     _play(seg, clip) {
       const base = this.video.playbackRate || 1;
-      // temps vidéo encore disponible avant la phrase suivante
+      // video time left before the next sentence
       const avail = Math.max(seg.slotEnd - this.video.currentTime, 0.3);
       const rel = Math.min(Math.max(clip.duration / avail, 1), this.maxSpeedup);
       const audio = new Audio(clip.url);

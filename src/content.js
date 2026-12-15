@@ -1,5 +1,5 @@
-// Content script (monde isolé) : bouton sur le lecteur, pipeline sous-titres → traduction → voix,
-// préchargement des clips et lecture synchronisée.
+// Content script (isolated world): button on the player, captions → translation → voice pipeline,
+// clip prefetching and synchronized playback.
 (() => {
   'use strict';
   if (window.__opendubContent) return;
@@ -15,15 +15,15 @@
     segments: [],
     scheduler: null,
     clips: new Map(),     // id → {url, duration}
-    pending: new Set(),   // ids en cours de synthèse
-    failed: new Map(),    // id → nombre d'échecs
+    pending: new Set(),   // ids being synthesized
+    failed: new Map(),    // id → failure count
     savedVolume: null,
     skipped: 0
   };
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  // ---------- Pont avec hook.js (monde de la page) ----------
+  // ---------- Bridge with hook.js (page world) ----------
   const replyWaiters = new Map();
   const capWaiters = [];
   const capturedByLang = new Map();
@@ -49,7 +49,7 @@
       const id = Math.random().toString(36).slice(2);
       const to = setTimeout(() => {
         replyWaiters.delete(id);
-        reject(new Error('Le lecteur YouTube ne répond pas (' + cmd + ')'));
+        reject(new Error('The YouTube player is not responding (' + cmd + ')'));
       }, timeout || 3000);
       replyWaiters.set(id, (p) => {
         clearTimeout(to);
@@ -59,18 +59,18 @@
     });
   }
 
-  // ---------- Pont avec le service worker ----------
+  // ---------- Bridge with the service worker ----------
   const bg = (type, payload) =>
     new Promise((resolve, reject) => {
       chrome.runtime.sendMessage({ type, payload }, (res) => {
         const err = chrome.runtime.lastError;
         if (err) return reject(new Error(err.message));
-        if (!res) return reject(new Error('Pas de réponse du service worker'));
+        if (!res) return reject(new Error('No response from the service worker'));
         if (res.ok) resolve(res.data); else reject(new Error(res.error));
       });
     });
 
-  // ---------- Interface sur le lecteur ----------
+  // ---------- UI on the player ----------
   let ui = null;
 
   function ensureButton() {
@@ -90,7 +90,7 @@
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      if (state.running) stop('Doublage arrêté');
+      if (state.running) stop('Dubbing stopped');
       else start().catch((err) => { stop(); setStatus('❌ ' + err.message, 12000); });
     });
     ui = { root, btn, status };
@@ -99,7 +99,7 @@
 
   function setButton() {
     if (!ui) return;
-    ui.btn.textContent = state.running ? '⏹ Arrêter le doublage' : '🔊 Doubler la vidéo';
+    ui.btn.textContent = state.running ? '⏹ Stop dubbing' : '🔊 Dub this video';
     ui.btn.classList.toggle('on', state.running);
   }
 
@@ -120,22 +120,22 @@
 
   setInterval(() => {
     ensureButton();
-    // navigation interne YouTube : on arrête si la vidéo change
-    if (state.running && state.videoId && currentVideoId() && currentVideoId() !== state.videoId) stop('Nouvelle vidéo : doublage arrêté');
+    // YouTube in-app navigation: stop if the video changes
+    if (state.running && state.videoId && currentVideoId() && currentVideoId() !== state.videoId) stop('New video: dubbing stopped');
   }, 1000);
 
   // ---------- Pipeline ----------
   async function loadSettings() {
     const s = await chrome.storage.local.get(DEFAULTS);
     const missing = [];
-    if (s.translateProvider === 'anthropic' && !s.anthropicKey) missing.push('clé Anthropic');
-    if (s.translateProvider === 'openai' && (!s.openaiKey || !s.openaiModel)) missing.push('clé et modèle OpenAI (traduction)');
-    if (s.translateProvider === 'gemini' && (!s.geminiKey || !s.geminiModel)) missing.push('clé et modèle Gemini');
-    if (s.ttsProvider === 'openai' && !s.openaiKey) missing.push('clé OpenAI (voix)');
-    if (s.ttsProvider === 'elevenlabs' && (!s.elevenKey || !s.elevenVoiceId)) missing.push('clé et voix ElevenLabs');
+    if (s.translateProvider === 'anthropic' && !s.anthropicKey) missing.push('Anthropic key');
+    if (s.translateProvider === 'openai' && (!s.openaiKey || !s.openaiModel)) missing.push('OpenAI key and model (translation)');
+    if (s.translateProvider === 'gemini' && (!s.geminiKey || !s.geminiModel)) missing.push('Gemini key and model');
+    if (s.ttsProvider === 'openai' && !s.openaiKey) missing.push('OpenAI key (voice)');
+    if (s.ttsProvider === 'elevenlabs' && (!s.elevenKey || !s.elevenVoiceId)) missing.push('ElevenLabs key and voice');
     if (missing.length) {
       bg('openOptions').catch(() => {});
-      throw new Error('Réglages incomplets : ' + missing.join(', ') + '. La page des réglages vient de s’ouvrir.');
+      throw new Error('Incomplete settings: ' + missing.join(', ') + '. The settings page has just opened.');
     }
     return s;
   }
@@ -164,7 +164,7 @@
       };
       const to = setTimeout(() => {
         cleanup();
-        reject(new Error("Impossible de récupérer les sous-titres : le lecteur n'a pas chargé la piste."));
+        reject(new Error('Could not fetch the captions: the player did not load the track.'));
       }, 10000);
       function cleanup() {
         clearTimeout(to);
@@ -202,11 +202,11 @@
       await run(chunk);
       const missing = chunk.filter((s) => s.tr == null);
       if (missing.length) { try { await run(missing); } catch (_) {} }
-      for (const s of chunk) if (s.tr == null) s.tr = s.text; // dernier recours : texte original
+      for (const s of chunk) if (s.tr == null) s.tr = s.text; // last resort: original text
       done += chunk.length;
-      setStatus(`Traduction… ${done}/${segs.length} phrases`);
+      setStatus(`Translating… ${done}/${segs.length} sentences`);
     });
-    if (!state.running) throw new Error('Arrêté');
+    if (!state.running) throw new Error('Stopped');
   }
 
   function hash(str) {
@@ -244,7 +244,7 @@
       state.clips.set(seg.id, { url, duration: await getDuration(url) });
     } catch (err) {
       state.failed.set(seg.id, (state.failed.get(seg.id) || 0) + 1);
-      setStatus('⚠️ Voix : ' + err.message, 8000);
+      setStatus('⚠️ Voice: ' + err.message, 8000);
     } finally {
       state.pending.delete(seg.id);
     }
@@ -260,7 +260,7 @@
         if (state.pending.size >= 3) break;
         fetchClip(s, settings);
       }
-      // libère la mémoire des clips loin derrière
+      // free memory for clips far behind
       for (const [id, clip] of state.clips) {
         if (id < idx - 30) { URL.revokeObjectURL(clip.url); state.clips.delete(id); }
       }
@@ -274,7 +274,7 @@
     setButton();
     const settings = await loadSettings();
 
-    setStatus('Connexion au lecteur…');
+    setStatus('Connecting to the player…');
     let info = null;
     for (let i = 0; i < 8; i++) {
       info = await hook('info');
@@ -283,7 +283,7 @@
     }
     const videoId = info.videoId || currentVideoId();
     const video = document.querySelector('#movie_player video, .html5-video-player video') || document.querySelector('video');
-    if (!video) throw new Error('Élément vidéo introuvable');
+    if (!video) throw new Error('Video element not found');
     state.videoId = videoId;
 
     const model = { anthropic: settings.anthropicModel, openai: settings.openaiModel, gemini: settings.geminiModel }[settings.translateProvider];
@@ -292,12 +292,12 @@
 
     if (!segments) {
       const track = pickTrack(info.tracks || [], settings.sourceLang);
-      if (!track) throw new Error('Cette vidéo n’a aucun sous-titre (même automatique) : OpenDub en a besoin.');
-      setStatus('Récupération des sous-titres…');
+      if (!track) throw new Error('This video has no captions (not even auto-generated ones): OpenDub needs them.');
+      setStatus('Fetching captions…');
       const text = await captureCaptions(track);
       const segs = C.segment(C.parseTimedText(text));
-      if (!segs.length) throw new Error('Sous-titres vides');
-      setStatus(`Traduction… 0/${segs.length} phrases`);
+      if (!segs.length) throw new Error('Empty captions');
+      setStatus(`Translating… 0/${segs.length} sentences`);
       await translateAll(segs, settings);
       segments = segs;
       bg('cacheSet', { key, value: segments }).catch(() => {});
@@ -319,7 +319,7 @@
     });
     state.scheduler.start();
     prefetchLoop(video, settings, videoId);
-    setStatus(`✅ Doublage actif (${segments.length} phrases)`, 5000);
+    setStatus(`✅ Dubbing on (${segments.length} sentences)`, 5000);
     if (video.paused) video.play().catch(() => {});
   }
 

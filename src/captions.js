@@ -1,5 +1,5 @@
-// Analyse des sous-titres YouTube (json3, srv3/XML, WebVTT) et découpage en phrases à doubler.
-// Fonctions pures : utilisables dans le navigateur et testables sous Node.
+// Parses YouTube captions (json3, srv3/XML, WebVTT) and splits them into sentences to dub.
+// Pure functions: usable in the browser and testable under Node.
 (function (root) {
   'use strict';
 
@@ -41,7 +41,7 @@
     return tokens.sort((a, b) => a.t - b.t);
   }
 
-  // srv3 : <p t="ms" d="ms">texte ou <s t="offset">mot</s></p> ; ancien format : <text start="s" dur="s">
+  // srv3: <p t="ms" d="ms">text or <s t="offset">word</s></p>; legacy format: <text start="s" dur="s">
   function parseXml(text) {
     const tokens = [];
     const pRe = /<p\b([^>]*)>([\s\S]*?)<\/p>/g;
@@ -95,13 +95,13 @@
     if (s[0] === '{') return parseJson3(JSON.parse(s));
     if (s.startsWith('WEBVTT')) return parseVtt(s);
     if (s[0] === '<') return parseXml(s);
-    throw new Error('Format de sous-titres inconnu');
+    throw new Error('Unknown caption format');
   }
 
-  // Retire les annotations du type [Music], [Applause] et normalise les espaces.
+  // Removes annotations such as [Music] or [Applause] and normalizes whitespace.
   const cleanText = (s) => s.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
 
-  // Regroupe les mots/lignes en phrases : coupure sur ponctuation finale, silence, durée ou longueur max.
+  // Groups words/lines into sentences: split on final punctuation, silence, max duration or max length.
   function segment(tokens, opts) {
     const o = Object.assign({ maxDur: 12, maxGap: 1.5, minDur: 1.2, maxWords: 45 }, opts || {});
     const out = [];
@@ -115,7 +115,7 @@
       words = 0;
     };
     for (const tk of tokens) {
-      // les annotations seules ([Music]…) ne doivent pas ouvrir une phrase ni décaler son début
+      // a bare annotation ([Music]…) must not open a sentence or shift its start time
       const txt = cleanText(tk.text.replace(/\n/g, ' '));
       if (!txt) continue;
       if (cur && (tk.t - cur.end > o.maxGap || tk.t - cur.start > o.maxDur || words >= o.maxWords)) flush();
@@ -128,7 +128,7 @@
     flush();
     out.forEach((s, i) => {
       s.id = i;
-      // fin du créneau disponible pour la voix = début de la phrase suivante
+      // end of the slot available for the voice = start of the next sentence
       s.slotEnd = i + 1 < out.length ? Math.max(out[i + 1].start, s.start + 0.3) : s.end + 1.5;
     });
     return out;

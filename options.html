@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>OpenDub : réglages</title>
+  <title>OpenDub settings</title>
   <style>
     :root { color-scheme: light dark; }
     body { font: 14px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; max-width: 720px; margin: 32px auto; padding: 0 20px; }
@@ -24,71 +24,71 @@
   </style>
 </head>
 <body>
-  <h1>OpenDub : réglages</h1>
-  <p class="lead">Tes clés restent dans ce navigateur (stockage local de l'extension) et ne sont envoyées qu'au fournisseur choisi.</p>
+  <h1>OpenDub settings</h1>
+  <p class="lead">Your keys stay in this browser (the extension's local storage) and are only sent to the provider you choose.</p>
 
   <form id="form">
     <fieldset>
-      <legend>Langues</legend>
+      <legend>Languages</legend>
       <div class="row">
-        <label>Langue de la vidéo
+        <label>Video language
           <input type="text" name="sourceLang" placeholder="en">
-          <small>Code de la piste de sous-titres à utiliser (en, es…).</small>
+          <small>Code of the caption track to use (en, es…).</small>
         </label>
-        <label>Langue du doublage
+        <label>Dubbing language
           <select name="targetLang">
-            <option value="fr">Français</option>
-            <option value="en">Anglais</option>
-            <option value="es">Espagnol</option>
-            <option value="de">Allemand</option>
-            <option value="it">Italien</option>
-            <option value="pt">Portugais</option>
+            <option value="fr">French</option>
+            <option value="en">English</option>
+            <option value="es">Spanish</option>
+            <option value="de">German</option>
+            <option value="it">Italian</option>
+            <option value="pt">Portuguese</option>
           </select>
         </label>
       </div>
     </fieldset>
 
     <fieldset>
-      <legend>Traduction</legend>
-      <label>Fournisseur
+      <legend>Translation</legend>
+      <label>Provider
         <select name="translateProvider" data-switch="tr">
           <option value="anthropic">Anthropic (Claude)</option>
-          <option value="openai">OpenAI ou compatible</option>
+          <option value="openai">OpenAI or compatible</option>
           <option value="gemini">Google Gemini</option>
         </select>
       </label>
       <div class="provider" data-group="tr" data-value="anthropic">
-        <label>Clé API Anthropic <input type="password" name="anthropicKey" autocomplete="off"></label>
-        <label>Modèle <input type="text" name="anthropicModel"></label>
+        <label>Anthropic API key <input type="password" name="anthropicKey" autocomplete="off"></label>
+        <label>Model <input type="text" name="anthropicModel"></label>
       </div>
       <div class="provider" data-group="tr" data-value="openai">
-        <label>Clé API <small>Aussi utilisée pour la voix OpenAI.</small><input type="password" name="openaiKey" autocomplete="off"></label>
-        <label>URL de base <small>Laisse la valeur par défaut pour OpenAI ; sinon, l'URL d'un service compatible (OpenRouter, Mistral, serveur local…).</small><input type="text" name="openaiBase"></label>
-        <label>Modèle <small>Nom exact du modèle chez ce fournisseur.</small><input type="text" name="openaiModel"></label>
+        <label>API key <small>Also used for the OpenAI voice.</small><input type="password" name="openaiKey" autocomplete="off"></label>
+        <label>Base URL <small>Keep the default for OpenAI; otherwise, the URL of a compatible service (OpenRouter, Mistral, local server…).</small><input type="text" name="openaiBase"></label>
+        <label>Model <small>Exact model name at this provider.</small><input type="text" name="openaiModel"></label>
       </div>
       <div class="provider" data-group="tr" data-value="gemini">
-        <label>Clé API Gemini <input type="password" name="geminiKey" autocomplete="off"></label>
-        <label>Modèle <small>Nom exact du modèle (voir Google AI Studio).</small><input type="text" name="geminiModel"></label>
+        <label>Gemini API key <input type="password" name="geminiKey" autocomplete="off"></label>
+        <label>Model <small>Exact model name (see Google AI Studio).</small><input type="text" name="geminiModel"></label>
       </div>
-      <label>Termes à garder en anglais
+      <label>Terms to keep in English
         <textarea name="glossary"></textarea>
-        <small>Séparés par des virgules ou des retours à la ligne.</small>
+        <small>Separated by commas or line breaks.</small>
       </label>
     </fieldset>
 
     <fieldset>
-      <legend>Voix</legend>
-      <label>Fournisseur
+      <legend>Voice</legend>
+      <label>Provider
         <select name="ttsProvider" data-switch="tts">
           <option value="openai">OpenAI</option>
           <option value="elevenlabs">ElevenLabs</option>
         </select>
       </label>
       <div class="provider" data-group="tts" data-value="openai">
-        <label>Clé API OpenAI <small>Même champ que pour la traduction OpenAI.</small><input type="password" name="openaiKey" autocomplete="off" data-mirror></label>
+        <label>OpenAI API key <small>Same field as the OpenAI translation key.</small><input type="password" name="openaiKey" autocomplete="off" data-mirror></label>
         <div class="row">
-          <label>Modèle de voix <input type="text" name="openaiTtsModel"></label>
-          <label>Voix
+          <label>Voice model <input type="text" name="openaiTtsModel"></label>
+          <label>Voice
             <input type="text" name="openaiVoice" list="voices">
             <datalist id="voices">
               <option value="alloy"><option value="ash"><option value="ballad"><option value="coral"><option value="echo">
@@ -96,29 +96,29 @@
             </datalist>
           </label>
         </div>
-        <label>Consignes de style <small>Prises en compte par les modèles de voix « gpt-4o… ».</small><textarea name="ttsInstructions"></textarea></label>
+        <label>Style instructions <small>Used by the "gpt-4o…" voice models.</small><textarea name="ttsInstructions"></textarea></label>
       </div>
       <div class="provider" data-group="tts" data-value="elevenlabs">
-        <label>Clé API ElevenLabs <input type="password" name="elevenKey" autocomplete="off"></label>
+        <label>ElevenLabs API key <input type="password" name="elevenKey" autocomplete="off"></label>
         <div class="row">
-          <label>ID de la voix <small>Copié depuis ta bibliothèque de voix ElevenLabs.</small><input type="text" name="elevenVoiceId"></label>
-          <label>Modèle <input type="text" name="elevenModel"></label>
+          <label>Voice ID <small>Copied from your ElevenLabs voice library.</small><input type="text" name="elevenVoiceId"></label>
+          <label>Model <input type="text" name="elevenModel"></label>
         </div>
       </div>
     </fieldset>
 
     <fieldset>
-      <legend>Lecture</legend>
+      <legend>Playback</legend>
       <div class="row">
-        <label>Volume de la voix originale <small>Pendant le doublage, de 0 à 100.</small><input type="number" name="duckVolume" min="0" max="100" step="1"></label>
-        <label>Accélération max de la voix <small>Pour tenir dans le timing, hauteur préservée (1,0 à 1,6).</small><input type="number" name="maxSpeedup" min="1" max="1.6" step="0.05"></label>
+        <label>Original voice volume <small>While dubbing, from 0 to 100.</small><input type="number" name="duckVolume" min="0" max="100" step="1"></label>
+        <label>Max voice speed-up <small>To fit the timing, pitch preserved (1.0 to 1.6).</small><input type="number" name="maxSpeedup" min="1" max="1.6" step="0.05"></label>
       </div>
-      <label>Phrases préparées à l'avance <input type="number" name="prefetch" min="3" max="40" step="1"></label>
+      <label>Sentences prepared ahead <input type="number" name="prefetch" min="3" max="40" step="1"></label>
     </fieldset>
 
     <div class="actions">
-      <button type="submit" class="primary">Enregistrer</button>
-      <button type="button" id="clear">Vider le cache</button>
+      <button type="submit" class="primary">Save</button>
+      <button type="button" id="clear">Clear cache</button>
       <span id="msg"></span>
     </div>
   </form>

@@ -1,4 +1,4 @@
-// Service worker : appels aux API (traduction et voix) avec la clé de l'utilisateur, et cache local.
+// Service worker: API calls (translation and voice) with the user's own key, plus a local cache.
 importScripts('defaults.js');
 
 chrome.action.onClicked.addListener(() => chrome.runtime.openOptionsPage());
@@ -7,7 +7,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   handle(msg)
     .then((data) => sendResponse({ ok: true, data }))
     .catch((err) => sendResponse({ ok: false, error: String((err && err.message) || err) }));
-  return true; // réponse asynchrone
+  return true; // async response
 });
 
 async function handle({ type, payload }) {
@@ -18,11 +18,11 @@ async function handle({ type, payload }) {
     case 'cacheSet': return idbSet('kv', payload.key, payload.value);
     case 'clearCache': await idbClear('kv'); await idbClear('audio'); return true;
     case 'openOptions': chrome.runtime.openOptionsPage(); return true;
-    default: throw new Error('Message inconnu : ' + type);
+    default: throw new Error('Unknown message: ' + type);
   }
 }
 
-// ---------- Cache IndexedDB ----------
+// ---------- IndexedDB cache ----------
 let dbPromise = null;
 function db() {
   if (!dbPromise) {
@@ -81,20 +81,20 @@ async function fetchRetry(url, opts, tries = 3) {
   throw last;
 }
 
-// ---------- Traduction ----------
+// ---------- Translation ----------
 function systemPrompt(lang, glossary) {
   return [
-    `Tu es un traducteur-adaptateur professionnel pour le doublage de cours vidéo techniques (IA, machine learning, mathématiques, programmation).`,
-    `Tu reçois des segments de transcription en anglais, chacun avec un identifiant. Traduis chaque segment en ${lang}.`,
-    `Règles :`,
-    `- Traduction fidèle, précise et naturelle à l'oral : le texte sera lu par une voix de synthèse.`,
-    `- Garde une longueur proche de l'original (idéalement pas plus de 10 % de caractères en plus) : la voix doit tenir dans le même temps.`,
-    glossary.length ? `- Garde tels quels, en anglais, ces termes techniques : ${glossary.join(', ')}.` : '',
-    `- Écris nombres, symboles et formules sous une forme prononçable (par exemple « x au carré », « sigma de i »).`,
-    `- Un segment peut être une phrase incomplète : traduis-le tel quel, sans le compléter avec le suivant. Ne fusionne et ne découpe jamais les segments.`,
-    `- Le champ "contexte_precedent" sert seulement à comprendre la suite : ne le traduis pas.`,
-    `- Corrige discrètement les erreurs évidentes de transcription automatique.`,
-    `Réponds uniquement avec un objet JSON de la forme {"t":[{"id":<id>,"x":"<traduction>"}]}, avec exactement un élément par segment reçu.`
+    `You are a professional translator and adapter for dubbing technical video courses (AI, machine learning, mathematics, programming).`,
+    `You receive English transcript segments, each with an id. Translate every segment into ${lang}.`,
+    `Rules:`,
+    `- Faithful, precise translation that sounds natural when spoken: the text will be read aloud by a text-to-speech voice.`,
+    `- Keep the length close to the original (ideally no more than 10% extra characters): the voice must fit in the same time.`,
+    glossary.length ? `- Keep these technical terms in English, unchanged: ${glossary.join(', ')}.` : '',
+    `- Write numbers, symbols and formulas in a speakable form (e.g. "x squared", "sum over i"), in ${lang}.`,
+    `- A segment may be an incomplete sentence: translate it as is, without completing it with the next one. Never merge or split segments.`,
+    `- The "previous_context" field is only there to help you understand what follows: do not translate it.`,
+    `- Quietly fix obvious automatic-transcription errors.`,
+    `Reply only with a JSON object of the form {"t":[{"id":<id>,"x":"<translation>"}]}, with exactly one item per segment received.`
   ].filter(Boolean).join('\n');
 }
 
@@ -105,20 +105,20 @@ function parseJsonLoose(raw) {
   if (a >= 0 && b > a) { try { return JSON.parse(s.slice(a, b + 1)); } catch (_) {} }
   const c = s.indexOf('['), d = s.lastIndexOf(']');
   if (c >= 0 && d > c) return JSON.parse(s.slice(c, d + 1));
-  throw new Error('Réponse de traduction illisible (JSON attendu)');
+  throw new Error('Unreadable translation response (JSON expected)');
 }
 
 async function translate({ settings: s, items, context }) {
   const lang = (self.OPENDUB_LANGS || {})[s.targetLang] || s.targetLang;
   const glossary = String(s.glossary || '').split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
   const system = systemPrompt(lang, glossary);
-  const user = JSON.stringify({ contexte_precedent: context || [], segments: items });
+  const user = JSON.stringify({ previous_context: context || [], segments: items });
 
   let raw;
   if (s.translateProvider === 'anthropic') raw = await callAnthropic(s, system, user);
   else if (s.translateProvider === 'openai') raw = await callOpenAI(s, system, user);
   else if (s.translateProvider === 'gemini') raw = await callGemini(s, system, user);
-  else throw new Error('Fournisseur de traduction inconnu');
+  else throw new Error('Unknown translation provider');
 
   const obj = parseJsonLoose(raw);
   const arr = Array.isArray(obj) ? obj : obj.t || obj.segments || [];
@@ -180,7 +180,7 @@ async function callGemini(s, system, user) {
   return parts.map((p) => p.text || '').join('');
 }
 
-// ---------- Voix ----------
+// ---------- Voice ----------
 function abToB64(buf) {
   const bytes = new Uint8Array(buf);
   let s = '';
@@ -210,7 +210,7 @@ async function tts({ settings: s, text, cacheKey }) {
       body: JSON.stringify({ text, model_id: s.elevenModel })
     });
   } else {
-    throw new Error('Fournisseur de voix inconnu');
+    throw new Error('Unknown voice provider');
   }
   const out = { b64: abToB64(await res.arrayBuffer()), mime: 'audio/mpeg' };
   if (cacheKey) idbSet('audio', cacheKey, out).catch(() => {});

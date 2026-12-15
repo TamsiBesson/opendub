@@ -1,69 +1,69 @@
 # OpenDub
 
-Extension Chrome **gratuite et open source** qui double en direct les vidéos YouTube, y compris les lecteurs YouTube intégrés dans d'autres sites (Udacity, par exemple).
+**Free and open-source** Chrome extension that live-dubs YouTube videos, including YouTube players embedded in other sites (Udacity, for example).
 
-Tu fournis ta propre clé d'API : OpenDub n'a ni serveur, ni compte, ni abonnement.
+You bring your own API key: OpenDub has no server, no account and no subscription.
 
-## Comment ça marche
+## How it works
 
-1. **Sous-titres :** l'extension récupère la piste de sous-titres que le lecteur YouTube télécharge lui-même (manuelle de préférence, sinon automatique).
-2. **Découpage :** elle regroupe les mots en phrases horodatées (ponctuation, silences, 12 s max).
-3. **Traduction :** elle envoie les phrases par lots de 40 à ton LLM (Claude, OpenAI ou compatible, Gemini), avec le contexte et un glossaire de termes à garder en anglais.
-4. **Voix :** chaque phrase est synthétisée par OpenAI ou ElevenLabs, 10 phrases à l'avance.
-5. **Synchronisation :** chaque phrase est jouée à son instant. Si elle déborde de son créneau, la voix accélère jusqu'à ×1,3 sans changer de hauteur. Pause, saut dans la vidéo et changement de vitesse sont suivis, et la voix originale est baissée pendant le doublage.
+1. **Captions:** the extension captures the caption track that the YouTube player downloads itself (manual captions first, auto-generated ones otherwise).
+2. **Segmentation:** words are grouped into timed sentences (punctuation, pauses, 12 s max).
+3. **Translation:** sentences are sent in batches of 40 to your LLM (Claude, OpenAI or any compatible API, Gemini), with surrounding context and a glossary of terms to keep in English.
+4. **Voice:** each sentence is synthesized by OpenAI or ElevenLabs, 10 sentences ahead of playback.
+5. **Sync:** each sentence plays at its timestamp. When it overruns its slot, the voice speeds up to ×1.3 without changing pitch. Pause, seeking and playback-rate changes are followed, and the original voice is turned down while dubbing.
 
-Traductions et voix sont mises en cache localement : revoir une vidéo ne coûte rien.
+Translations and voice clips are cached locally: rewatching a video costs nothing.
 
-## Installation (2 minutes)
+## Install (2 minutes)
 
-1. Décompresse le dossier `opendub`.
-2. Ouvre `chrome://extensions` et active le **mode développeur** (en haut à droite).
-3. Clique sur **Charger l'extension non empaquetée** et choisis le dossier `opendub`.
-4. Clique sur l'icône OpenDub dans la barre d'outils : la page des réglages s'ouvre.
+1. Clone this repo or download it as a ZIP and unzip it.
+2. Open `chrome://extensions` and turn on **Developer mode** (top right).
+3. Click **Load unpacked** and select the `opendub` folder.
+4. Click the OpenDub icon in the toolbar: the settings page opens.
 
-## Réglages
+## Settings
 
-- **Traduction :** choisis le fournisseur et colle ta clé. Pour Claude, le modèle par défaut est `claude-sonnet-5-5`. Pour OpenAI et Gemini, renseigne le nom exact du modèle.
-- **Voix :**
-  - *OpenAI* : modèle `gpt-4o-mini-tts` par défaut, qui accepte des consignes de style (ton, rythme) ; voix au choix (`coral`, `sage`, `ash`…).
-  - *ElevenLabs* : les voix les plus naturelles ; colle l'ID d'une voix de ta bibliothèque. Le modèle `eleven_multilingual_v2` gère le français.
-- **Glossaire :** les termes à laisser en anglais (loss, embedding…).
-- **Volume de la voix originale :** 15 % par défaut.
+- **Translation:** choose a provider and paste your key. For Claude, the default model is `claude-sonnet-5-5`. For OpenAI and Gemini, enter the exact model name.
+- **Voice:**
+  - *OpenAI*: `gpt-4o-mini-tts` by default, which accepts style instructions (tone, pace); pick a voice (`coral`, `sage`, `ash`…).
+  - *ElevenLabs*: the most natural voices; paste the ID of a voice from your library. The `eleven_multilingual_v2` model handles French and many other languages.
+- **Glossary:** terms to leave in English (loss, embedding…).
+- **Original voice volume:** 15% by default.
 
-## Utilisation
+## Usage
 
-Lance une vidéo, puis clique sur **🔊 Doubler la vidéo** en haut à droite du lecteur. La première fois, compte quelques secondes à une minute de traduction selon la longueur de la vidéo. Le statut s'affiche sous le bouton.
+Start a video, then click **🔊 Dub this video** in the top-right corner of the player. The first time, translation takes from a few seconds to a minute depending on the video length. Progress is shown under the button.
 
-## Coût (payé directement à ton fournisseur)
+## Cost (paid directly to your provider)
 
-Ordres de grandeur pour **1 heure de cours** :
+Orders of magnitude for **1 hour of lectures**:
 
-- Débit oral d'environ 150 mots/min, soit environ 9 000 mots et 51 000 caractères en anglais. Le français est plus long de 15 % environ, soit à peu près **60 000 caractères** à faire lire.
-- **Voix :** coût ≈ 0,06 × *P*, où *P* est le prix pour 1 million de caractères chez ton fournisseur. Si tu es facturé à la minute d'audio, compte environ 60 minutes.
-- **Traduction :** environ 20 000 tokens en entrée et 20 000 en sortie, soit 0,02 × *P_entrée* + 0,02 × *P_sortie* (prix par million de tokens). Ce poste est en général négligeable devant la voix.
+- Speech runs at about 150 words/min, i.e. about 9,000 words and 51,000 characters in English. A French translation is roughly 15% longer, so about **60,000 characters** to synthesize.
+- **Voice:** cost ≈ 0.06 × *P*, where *P* is your provider's price per million characters. If you are billed per minute of audio, count about 60 minutes.
+- **Translation:** about 20,000 input tokens and 20,000 output tokens, i.e. 0.02 × *P_in* + 0.02 × *P_out* (prices per million tokens). This is usually negligible next to the voice.
 
-Vérifie les tarifs actuels de tes fournisseurs : ils changent souvent.
+Check your providers' current prices: they change often.
 
-## Limites connues
+## Known limitations
 
-- Il faut que la vidéo ait des sous-titres, même automatiques. Sans sous-titres, OpenDub ne peut rien faire (pas de reconnaissance vocale intégrée pour l'instant).
-- OpenDub s'appuie sur des fonctions internes du lecteur YouTube, non documentées : une mise à jour de YouTube peut les casser.
-- La synchronisation est faite phrase par phrase : un léger décalage est normal quand le français est beaucoup plus long que l'anglais.
-- Les clés sont stockées en clair dans le stockage local de l'extension, sur ta machine.
+- The video must have captions, even auto-generated ones. Without captions, OpenDub cannot do anything (no built-in speech recognition yet).
+- OpenDub relies on undocumented internal functions of the YouTube player: a YouTube update can break it.
+- Sync works sentence by sentence: a slight offset is normal when the translation is much longer than the original.
+- API keys are stored in plain text in the extension's local storage, on your machine.
 
-## Structure
+## Project structure
 
-| Fichier | Rôle |
+| File | Role |
 |---|---|
-| `manifest.json` | Déclaration de l'extension (Manifest V3) |
-| `src/hook.js` | Dans la page YouTube : intercepte les sous-titres, pilote le lecteur |
-| `src/content.js` | Bouton, pipeline, préchargement des voix |
-| `src/captions.js` | Analyse des formats json3, srv3, XML et WebVTT, découpage en phrases |
-| `src/scheduler.js` | Synchronisation voix-vidéo |
-| `src/background.js` | Appels aux API, cache IndexedDB |
-| `options.html`, `options.js` | Page de réglages |
-| `tests/` | Tests unitaires (`node tests/captions.test.js`, `node tests/scheduler.test.js`) |
+| `manifest.json` | Extension manifest (Manifest V3) |
+| `src/hook.js` | Runs in the YouTube page: captures captions, drives the player |
+| `src/content.js` | Button, pipeline, voice prefetching |
+| `src/captions.js` | Parses json3, srv3, legacy XML and WebVTT captions; splits them into sentences |
+| `src/scheduler.js` | Voice-video sync |
+| `src/background.js` | API calls, IndexedDB cache |
+| `options.html`, `options.js` | Settings page |
+| `tests/` | Unit tests (`node tests/captions.test.js`, `node tests/scheduler.test.js`) |
 
-## Licence
+## License
 
 MIT
