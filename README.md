@@ -63,6 +63,12 @@ Check your providers' current prices: they change often.
 | `src/background.js` | API calls, IndexedDB cache |
 | `options.html`, `options.js` | Settings page |
 | `tests/` | Unit tests (`node tests/captions.test.js`, `node tests/scheduler.test.js`) |
+| `icons/` | Extension icons |
+| `store/` | Chrome Web Store listing text and images |
+
+## Privacy
+
+OpenDub collects no data. See [PRIVACY.md](PRIVACY.md).
 
 ## License
 

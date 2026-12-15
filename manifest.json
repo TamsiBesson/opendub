@@ -1,36 +1,67 @@
 {
   "manifest_version": 3,
-  "name": "OpenDub — AI dubbing for YouTube videos",
+  "name": "OpenDub — Live AI video dubbing",
   "short_name": "OpenDub",
-  "version": "0.1.0",
-  "description": "Live-dub YouTube videos (including embedded players, e.g. on Udacity): captions translated by your LLM, read aloud by a natural voice. Bring your own API key.",
-  "permissions": ["storage", "unlimitedStorage"],
+  "version": "0.1.1",
+  "description": "Live AI dubbing for YouTube videos: captions translated by your own LLM, read aloud by a natural voice. Bring your own API key.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": [
+    "storage",
+    "unlimitedStorage"
+  ],
   "host_permissions": [
     "https://api.anthropic.com/*",
     "https://api.openai.com/*",
     "https://generativelanguage.googleapis.com/*",
     "https://api.elevenlabs.io/*"
   ],
-  "optional_host_permissions": ["https://*/*"],
+  "optional_host_permissions": [
+    "https://*/*"
+  ],
   "background": {
     "service_worker": "src/background.js"
   },
   "action": {
-    "default_title": "OpenDub settings"
+    "default_title": "OpenDub settings",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
   },
   "options_page": "options.html",
   "content_scripts": [
     {
-      "matches": ["https://www.youtube.com/*", "https://www.youtube-nocookie.com/*"],
-      "js": ["src/hook.js"],
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://www.youtube-nocookie.com/*"
+      ],
+      "js": [
+        "src/hook.js"
+      ],
       "run_at": "document_start",
       "all_frames": true,
       "world": "MAIN"
     },
     {
-      "matches": ["https://www.youtube.com/*", "https://www.youtube-nocookie.com/*"],
-      "js": ["src/defaults.js", "src/captions.js", "src/scheduler.js", "src/content.js"],
-      "css": ["src/overlay.css"],
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://www.youtube-nocookie.com/*"
+      ],
+      "js": [
+        "src/defaults.js",
+        "src/captions.js",
+        "src/scheduler.js",
+        "src/content.js"
+      ],
+      "css": [
+        "src/overlay.css"
+      ],
       "run_at": "document_idle",
       "all_frames": true
     }
