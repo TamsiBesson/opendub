@@ -56,6 +56,7 @@ Dub videos played in YouTube players into another language, by translating their
 - Certifications: data is not sold to third parties; not used or transferred for purposes unrelated to the item's single purpose; not used to determine creditworthiness or for lending purposes.
 
 ## Assets
-- Store icon: `icons/icon128.png`
-- Screenshots (1280x800): `store/screenshot-1-player.png`, `store/screenshot-2-settings.png`
+- Store icon: `store/store-icon-128.png`
+- Screenshots (1280x800): `store/screenshot-1-hero.png` to `store/screenshot-5-your-keys.png`
 - Small promo tile (440x280): `store/small-promo-440x280.png`
+- Marquee promo tile (1400x560): `store/marquee-1400x560.png`
