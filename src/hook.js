@@ -11,15 +11,24 @@
   const isCaptionUrl = (u) => typeof u === 'string' && u.includes('/api/timedtext');
   const post = (msg) => window.postMessage(Object.assign({ source: 'opendub-hook' }, msg), ORIGIN);
 
+  // Captions seen so far, kept so the content script (which loads later) can ask for them.
+  const captured = [];
+  const onCaptions = (url, text) => {
+    if (!text || !String(text).trim()) return;
+    captured.push({ url, text });
+    if (captured.length > 6) captured.shift();
+    post({ type: 'captions', url, text });
+  };
+
   // --- fetch interception ---
   const origFetch = window.fetch;
   window.fetch = function (input, init) {
     const p = origFetch.apply(this, arguments);
     try {
-      const url = typeof input === 'string' ? input : input && input.url;
+      const url = typeof input === 'string' ? input : input && String(input.url || input.href || '');
       if (isCaptionUrl(url)) {
         p.then((res) => res.clone().text())
-          .then((text) => post({ type: 'captions', url, text }))
+          .then((text) => onCaptions(url, text))
           .catch(() => {});
       }
     } catch (_) { /* never break the page */ }
@@ -38,7 +47,7 @@
       this.addEventListener('load', () => {
         try {
           if (this.responseType === '' || this.responseType === 'text') {
-            post({ type: 'captions', url: this.__opendubUrl, text: this.responseText });
+            onCaptions(this.__opendubUrl, this.responseText);
           }
         } catch (_) {}
       });
@@ -56,6 +65,7 @@
     if (e.source !== window) return;
     const d = e.data;
     if (!d || d.source !== 'opendub-content') return;
+    if (d.cmd === 'getCaptured') return reply(d.id, { items: captured.slice() });
     const p = getPlayer();
     if (!p) return reply(d.id, { error: 'YouTube player not found' });
     try {
@@ -70,6 +80,9 @@
           const vd = p.getVideoData ? p.getVideoData() : {};
           return reply(d.id, { videoId: vd.video_id, title: vd.title, tracks });
         }
+        case 'play':
+          if (p.playVideo) p.playVideo();
+          return reply(d.id, { ok: true });
         case 'enableCaptions':
           p.loadModule('captions');
           p.setOption('captions', 'track', d.track);

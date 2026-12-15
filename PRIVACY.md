@@ -13,7 +13,7 @@ This data never leaves your device, except as described below. You can delete th
 
 ## What is sent to third parties, and when
 
-Only when you click **Dub this video** on a video player:
+Only when you click the **Dub** button on a video player (or a **Test** button on the settings page):
 
 1. The **caption text** of that video is sent to the translation provider you selected (Anthropic, OpenAI or the OpenAI-compatible endpoint you configured, or Google Gemini), together with your API key for that provider.
 2. The **translated text** is sent to the voice provider you selected (OpenAI or ElevenLabs), together with your API key for that provider, which returns the synthesized audio.

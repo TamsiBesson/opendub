@@ -3,6 +3,9 @@ importScripts('defaults.js');
 
 chrome.action.onClicked.addListener(() => chrome.runtime.openOptionsPage());
 
+// First install: open the settings page so the user can paste a key right away.
+chrome.runtime.onInstalled.addListener((d) => { if (d.reason === 'install') chrome.runtime.openOptionsPage(); });
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   handle(msg)
     .then((data) => sendResponse({ ok: true, data }))
@@ -68,13 +71,37 @@ async function idbClear(store) {
 // ---------- HTTP ----------
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function fetchRetry(url, opts, tries = 3) {
+function httpError(label, status, body) {
+  let msg = body || '';
+  try {
+    const j = JSON.parse(body);
+    const e = j.error || j.detail || j;
+    msg = (typeof e === 'string' ? e : e.message) || msg;
+  } catch (_) {}
+  msg = String(msg).replace(/\s+/g, ' ').slice(0, 200);
+  let text;
+  if (status === 401 || status === 403) text = `${label}: API key refused (HTTP ${status}). Check the key in the settings.`;
+  else if (status === 404) text = `${label}: not found (HTTP 404). Check the model name, the voice ID or the URL.`;
+  else if (status === 429) text = `${label}: rate limit or quota reached (HTTP 429). ${msg}`;
+  else text = `${label}: HTTP ${status}. ${msg}`;
+  const err = new Error(text.trim());
+  err.status = status;
+  return err;
+}
+
+async function fetchRetry(label, url, opts, tries = 3) {
   let last = null;
   for (let i = 0; i < tries; i++) {
-    const res = await fetch(url, opts);
+    let res;
+    try {
+      res = await fetch(url, opts);
+    } catch (_) {
+      last = new Error(`${label}: network error, could not reach ${new URL(url).host}.`);
+      await sleep(800 * 2 ** i);
+      continue;
+    }
     if (res.ok) return res;
-    const body = await res.text().catch(() => '');
-    last = new Error(`HTTP ${res.status} : ${body.slice(0, 300)}`);
+    last = httpError(label, res.status, await res.text().catch(() => ''));
     if (res.status === 429 || res.status >= 500) { await sleep(1000 * 2 ** i); continue; }
     throw last;
   }
@@ -122,6 +149,7 @@ async function translate({ settings: s, items, context }) {
 
   const obj = parseJsonLoose(raw);
   const arr = Array.isArray(obj) ? obj : obj.t || obj.segments || [];
+  if (!Array.isArray(arr)) throw new Error('Unreadable translation response (list of segments expected)');
   const out = {};
   for (const e of arr) {
     if (e && e.id != null && typeof e.x === 'string' && e.x.trim()) out[e.id] = e.x.trim();
@@ -130,7 +158,7 @@ async function translate({ settings: s, items, context }) {
 }
 
 async function callAnthropic(s, system, user) {
-  const res = await fetchRetry('https://api.anthropic.com/v1/messages', {
+  const res = await fetchRetry('Anthropic', 'https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
@@ -151,22 +179,28 @@ async function callAnthropic(s, system, user) {
 
 async function callOpenAI(s, system, user) {
   const base = (s.openaiBase || 'https://api.openai.com/v1').replace(/\/+$/, '');
-  const res = await fetchRetry(base + '/chat/completions', {
+  const call = (json) => fetchRetry('Translation API', base + '/chat/completions', {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.openaiKey },
-    body: JSON.stringify({
+    body: JSON.stringify(Object.assign({
       model: s.openaiModel,
-      messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
-      response_format: { type: 'json_object' }
-    })
+      messages: [{ role: 'system', content: system }, { role: 'user', content: user }]
+    }, json ? { response_format: { type: 'json_object' } } : {}))
   });
+  let res;
+  try {
+    res = await call(true);
+  } catch (err) {
+    // some OpenAI-compatible servers do not support response_format
+    if (err.status === 400 || err.status === 422) res = await call(false); else throw err;
+  }
   const j = await res.json();
   return j.choices && j.choices[0] && j.choices[0].message ? j.choices[0].message.content : '';
 }
 
 async function callGemini(s, system, user) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(s.geminiModel)}:generateContent`;
-  const res = await fetchRetry(url, {
+  const res = await fetchRetry('Gemini', url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': s.geminiKey },
     body: JSON.stringify({
@@ -197,14 +231,15 @@ async function tts({ settings: s, text, cacheKey }) {
   if (s.ttsProvider === 'openai') {
     const body = { model: s.openaiTtsModel, voice: s.openaiVoice, input: text, response_format: 'mp3' };
     if (/gpt-4o/.test(s.openaiTtsModel) && s.ttsInstructions) body.instructions = s.ttsInstructions;
-    res = await fetchRetry('https://api.openai.com/v1/audio/speech', {
+    const base = (s.openaiTtsBase || 'https://api.openai.com/v1').replace(/\/+$/, '');
+    res = await fetchRetry('Voice API', base + '/audio/speech', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.openaiKey },
       body: JSON.stringify(body)
     });
   } else if (s.ttsProvider === 'elevenlabs') {
     const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(s.elevenVoiceId)}?output_format=mp3_44100_128`;
-    res = await fetchRetry(url, {
+    res = await fetchRetry('ElevenLabs', url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'audio/mpeg', 'xi-api-key': s.elevenKey },
       body: JSON.stringify({ text, model_id: s.elevenModel })

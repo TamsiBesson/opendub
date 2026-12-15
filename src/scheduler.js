@@ -12,6 +12,7 @@
      * @param {(id:number) => ({url:string,duration:number}|null)} o.getClip
      * @param {number} [o.maxSpeedup=1.3]
      * @param {number} [o.lateSkip=2]  max lateness in seconds before a sentence is dropped
+     * @param {() => boolean} [o.isBlocked]  true while dubbing must stay silent (e.g. during an ad)
      * @param {(kind:string, info:any) => void} [o.onEvent]
      */
     constructor(o) {
@@ -21,12 +22,14 @@
       this.maxSpeedup = o.maxSpeedup || 1.3;
       this.lateSkip = o.lateSkip || 2;
       this.onEvent = o.onEvent || (() => {});
+      this.isBlocked = o.isBlocked || (() => false);
+      this.lastT = null;
       this.queue = [];
       this.current = null;
       this.next = 0;
       this.running = false;
 
-      this._onSeek = () => { this._stopAudio(); this._resetPointer(); };
+      this._onSeek = () => { this._stopAudio(); this._resetPointer(); this.lastT = null; };
       this._onPause = () => { if (this.current) this.current.audio.pause(); };
       this._onPlay = () => { if (this.current) this.current.audio.play().catch(() => {}); };
       this._onRate = () => {
@@ -69,8 +72,13 @@
     }
 
     _tick() {
-      if (!this.running || this.video.paused || this.video.seeking) return;
+      if (!this.running) return;
+      if (this.isBlocked()) { if (this.current) this._stopAudio(); this.lastT = null; return; }
       const t = this.video.currentTime;
+      // time jump without a 'seeking' event (e.g. the player swapping sources after an ad)
+      if (this.lastT != null && Math.abs(t - this.lastT) > 3) { this._stopAudio(); this._resetPointer(); }
+      this.lastT = t;
+      if (this.video.paused || this.video.seeking) return;
       while (this.next < this.segments.length) {
         const seg = this.segments[this.next];
         if (seg.start > t) break;

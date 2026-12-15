@@ -7,30 +7,80 @@
   flex-direction: column;
   align-items: flex-end;
   gap: 6px;
-  font-family: Roboto, Arial, sans-serif;
-  pointer-events: auto;
+  font-family: Roboto, "Segoe UI", system-ui, Arial, sans-serif;
+  transition: opacity .2s;
 }
-.opendub-btn {
-  background: rgba(15, 15, 15, 0.85);
+/* fade away with the player controls, unless there is something to read */
+.ytp-autohide .opendub-root:not(.has-status):not([data-phase="preparing"]) {
+  opacity: 0;
+  pointer-events: none;
+}
+.opendub-row { display: flex; gap: 6px; align-items: center; }
+
+.opendub-btn, .opendub-gear {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  box-sizing: border-box;
+  background: rgba(18, 18, 24, .82);
   color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  border-radius: 18px;
-  padding: 6px 12px;
-  font-size: 13px;
-  line-height: 1.2;
+  border: 1px solid rgba(255, 255, 255, .22);
+  border-radius: 17px;
+  font: 500 13px/1 inherit;
   cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: background .15s, border-color .15s;
 }
-.opendub-btn:hover { background: rgba(40, 40, 40, 0.95); }
-.opendub-btn.on { background: #b71c1c; border-color: #ef5350; }
+.opendub-btn { padding: 0 14px 0 11px; }
+.opendub-gear { width: 34px; justify-content: center; padding: 0; }
+.opendub-btn:hover, .opendub-gear:hover { background: rgba(48, 48, 60, .95); border-color: rgba(255, 255, 255, .45); }
+.opendub-btn:focus-visible, .opendub-gear:focus-visible, .opendub-link:focus-visible { outline: 2px solid #8ab4f8; outline-offset: 2px; }
+
+.opendub-root svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.opendub-gear svg { stroke-width: 1.6; }
+
+.opendub-spinner {
+  display: none;
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border: 2px solid rgba(255, 255, 255, .3);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: opendub-spin .8s linear infinite;
+}
+@keyframes opendub-spin { to { transform: rotate(360deg); } }
+
+.opendub-root[data-phase="preparing"] .opendub-btn svg { display: none; }
+.opendub-root[data-phase="preparing"] .opendub-spinner { display: inline-block; }
+.opendub-root[data-phase="on"] .opendub-btn { background: linear-gradient(135deg, #5b4cf5, #14b8a6); border-color: transparent; }
+.opendub-root[data-phase="on"] .opendub-btn:hover { filter: brightness(1.12); }
+
 .opendub-status {
   display: none;
-  max-width: 340px;
-  background: rgba(15, 15, 15, 0.85);
+  max-width: 320px;
+  box-sizing: border-box;
+  background: rgba(18, 18, 24, .88);
   color: #fff;
-  font-size: 12px;
-  line-height: 1.35;
-  padding: 5px 9px;
-  border-radius: 6px;
-  text-align: right;
+  font-size: 12.5px;
+  line-height: 1.4;
+  padding: 7px 11px;
+  border-radius: 10px;
+  text-align: left;
 }
 .opendub-status.show { display: block; }
+.opendub-status.error { border-left: 3px solid #ff6b6b; }
+.opendub-link {
+  display: block;
+  margin-top: 5px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: #8ab4f8;
+  font: 500 12.5px/1.4 inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.opendub-bar { margin-top: 6px; height: 3px; background: rgba(255, 255, 255, .2); border-radius: 2px; overflow: hidden; }
+.opendub-bar i { display: block; height: 100%; width: 0; background: #14b8a6; transition: width .3s; }

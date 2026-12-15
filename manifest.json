@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "OpenDub — Live AI video dubbing",
   "short_name": "OpenDub",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Live AI dubbing for YouTube videos: captions translated by your own LLM, read aloud by a natural voice. Bring your own API key.",
   "icons": {
     "16": "icons/icon16.png",
@@ -21,7 +21,9 @@
     "https://api.elevenlabs.io/*"
   ],
   "optional_host_permissions": [
-    "https://*/*"
+    "https://*/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
   ],
   "background": {
     "service_worker": "src/background.js"
@@ -65,5 +67,6 @@
       "run_at": "document_idle",
       "all_frames": true
     }
-  ]
+  ],
+  "minimum_chrome_version": "111"
 }

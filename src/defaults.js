@@ -16,6 +16,7 @@ self.OPENDUB_DEFAULTS = {
 
   // Voice: 'openai' | 'elevenlabs'
   ttsProvider: 'openai',
+  openaiTtsBase: 'https://api.openai.com/v1', // any endpoint exposing /audio/speech (e.g. a local TTS server)
   openaiTtsModel: 'gpt-4o-mini-tts',
   openaiVoice: 'coral',
   ttsInstructions: 'Speak naturally, with the calm and clear tone of a teacher explaining a concept.',
@@ -33,10 +34,16 @@ self.OPENDUB_DEFAULTS = {
 };
 
 self.OPENDUB_LANGS = {
-  fr: 'French',
-  en: 'English',
-  es: 'Spanish',
-  de: 'German',
-  it: 'Italian',
-  pt: 'Portuguese'
+  fr: 'French', en: 'English', es: 'Spanish', de: 'German', it: 'Italian', pt: 'Portuguese',
+  nl: 'Dutch', pl: 'Polish', tr: 'Turkish', ar: 'Arabic', hi: 'Hindi', ja: 'Japanese', ko: 'Korean', zh: 'Chinese'
+};
+
+// Short sentences used by the "Test voice" button on the settings page.
+self.OPENDUB_SAMPLES = {
+  fr: 'Bonjour ! Voici la voix qui doublera vos vidéos.',
+  es: '¡Hola! Esta es la voz que doblará tus vídeos.',
+  de: 'Hallo! Mit dieser Stimme werden deine Videos synchronisiert.',
+  it: 'Ciao! Questa è la voce che doppierà i tuoi video.',
+  pt: 'Olá! Esta é a voz que vai dublar os seus vídeos.',
+  en: 'Hello! This is the voice that will dub your videos.'
 };

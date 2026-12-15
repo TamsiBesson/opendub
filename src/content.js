@@ -1,5 +1,5 @@
-// Content script (isolated world): button on the player, captions → translation → voice pipeline,
-// clip prefetching and synchronized playback.
+// Content script (isolated world): button on the player, and the dubbing pipeline:
+// captions → progressive translation → voice clips prepared ahead → playback in sync with the video.
 (() => {
   'use strict';
   if (window.__opendubContent) return;
@@ -8,25 +8,45 @@
   const C = self.OpenDubCaptions;
   const Scheduler = self.OpenDubScheduler;
   const DEFAULTS = self.OPENDUB_DEFAULTS;
+  const LANGS = self.OPENDUB_LANGS;
+  const SVG = 'http://www.w3.org/2000/svg';
 
   const state = {
-    running: false,
+    phase: 'idle',        // idle | preparing | on
+    session: 0,           // incremented on every start/stop: stale async work checks it and exits
     videoId: null,
+    video: null,
     segments: [],
     scheduler: null,
     clips: new Map(),     // id → {url, duration}
     pending: new Set(),   // ids being synthesized
     failed: new Map(),    // id → failure count
+    ttsFailStreak: 0,
+    translating: false,
+    progress: 1,          // translated share, 0..1
+    autoPaused: false,    // we paused the video while the next sentence gets ready
     savedVolume: null,
-    skipped: 0
+    targetLang: DEFAULTS.targetLang
   };
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const getPlayer = () => document.querySelector('#movie_player') || document.querySelector('.html5-video-player');
+  const adShowing = () => { const p = getPlayer(); return !!p && p.classList.contains('ad-showing'); };
+
+  class SettingsError extends Error {}
 
   // ---------- Bridge with hook.js (page world) ----------
   const replyWaiters = new Map();
   const capWaiters = [];
   const capturedByLang = new Map();
+
+  function rememberCaptions(url, text) {
+    try {
+      const u = new URL(url, location.href);
+      if (u.searchParams.get('tlang')) return; // auto-translated track: not the source text
+      capturedByLang.set(u.searchParams.get('v') + '|' + (u.searchParams.get('lang') || '?'), text);
+    } catch (_) {}
+  }
 
   window.addEventListener('message', (e) => {
     if (e.source !== window) return;
@@ -36,10 +56,7 @@
       const w = replyWaiters.get(d.id);
       if (w) { replyWaiters.delete(d.id); w(d.payload); }
     } else if (d.type === 'captions' && d.text && d.text.trim()) {
-      try {
-        const u = new URL(d.url, location.href);
-        if (!u.searchParams.get('tlang')) capturedByLang.set(u.searchParams.get('lang') || '?', d.text);
-      } catch (_) {}
+      rememberCaptions(d.url, d.text);
       for (const w of capWaiters.slice()) w(d.url, d.text);
     }
   });
@@ -49,7 +66,7 @@
       const id = Math.random().toString(36).slice(2);
       const to = setTimeout(() => {
         replyWaiters.delete(id);
-        reject(new Error('The YouTube player is not responding (' + cmd + ')'));
+        reject(new Error('The video player is not responding. Reload the page and try again.'));
       }, timeout || 3000);
       replyWaiters.set(id, (p) => {
         clearTimeout(to);
@@ -62,81 +79,171 @@
   // ---------- Bridge with the service worker ----------
   const bg = (type, payload) =>
     new Promise((resolve, reject) => {
-      chrome.runtime.sendMessage({ type, payload }, (res) => {
-        const err = chrome.runtime.lastError;
-        if (err) return reject(new Error(err.message));
-        if (!res) return reject(new Error('No response from the service worker'));
-        if (res.ok) resolve(res.data); else reject(new Error(res.error));
-      });
+      try {
+        chrome.runtime.sendMessage({ type, payload }, (res) => {
+          const err = chrome.runtime.lastError;
+          if (err) return reject(new Error(err.message));
+          if (!res) return reject(new Error('No response from the extension. Reload the page.'));
+          if (res.ok) resolve(res.data); else reject(new Error(res.error));
+        });
+      } catch (_) {
+        reject(new Error('OpenDub was updated or reloaded. Reload this page.'));
+      }
     });
 
   // ---------- UI on the player ----------
   let ui = null;
 
-  function ensureButton() {
-    const player = document.querySelector('#movie_player') || document.querySelector('.html5-video-player');
-    if (!player) return;
+  function svgIcon(paths) {
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    for (const d of paths) {
+      const p = document.createElementNS(SVG, 'path');
+      p.setAttribute('d', d);
+      svg.appendChild(p);
+    }
+    return svg;
+  }
+  const ICON_WAVE = ['M4 10v4', 'M8 7v10', 'M12 4v16', 'M16 7v10', 'M20 10v4'];
+  const ICON_GEAR = ['M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z',
+    'M19.4 13a7.5 7.5 0 0 0 0-2l2-1.5-2-3.5-2.4 1a7.5 7.5 0 0 0-1.7-1L15 3.5h-4l-.3 2.5a7.5 7.5 0 0 0-1.7 1l-2.4-1-2 3.5 2 1.5a7.5 7.5 0 0 0 0 2l-2 1.5 2 3.5 2.4-1a7.5 7.5 0 0 0 1.7 1l.3 2.5h4l.3-2.5a7.5 7.5 0 0 0 1.7-1l2.4 1 2-3.5z'];
+
+  function showsVideo() {
+    if (location.pathname.startsWith('/embed/')) return true;
+    return location.pathname === '/watch' || location.pathname.startsWith('/live/');
+  }
+
+  function ensureUi() {
+    const player = getPlayer();
+    if (!player || !showsVideo()) return;
     if (ui && player.contains(ui.root)) return;
+
     const root = document.createElement('div');
     root.className = 'opendub-root';
+    const row = document.createElement('div');
+    row.className = 'opendub-row';
+
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'opendub-btn';
+    const spinner = document.createElement('span');
+    spinner.className = 'opendub-spinner';
+    const label = document.createElement('span');
+    label.className = 'opendub-label';
+    btn.append(svgIcon(ICON_WAVE), spinner, label);
+
+    const gear = document.createElement('button');
+    gear.type = 'button';
+    gear.className = 'opendub-gear';
+    gear.title = 'OpenDub settings';
+    gear.setAttribute('aria-label', 'OpenDub settings');
+    gear.appendChild(svgIcon(ICON_GEAR));
+
     const status = document.createElement('div');
     status.className = 'opendub-status';
-    root.append(btn, status);
+    status.setAttribute('role', 'status');
+    const text = document.createElement('span');
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'opendub-link';
+    action.textContent = 'Open settings';
+    const bar = document.createElement('div');
+    bar.className = 'opendub-bar';
+    const fill = document.createElement('i');
+    bar.appendChild(fill);
+    status.append(text, action, bar);
+
+    row.append(btn, gear);
+    root.append(row, status);
     player.appendChild(root);
-    for (const ev of ['mousedown', 'mouseup', 'dblclick', 'keydown']) root.addEventListener(ev, (e) => e.stopPropagation());
-    btn.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (state.running) stop('Dubbing stopped');
-      else start().catch((err) => { stop(); setStatus('❌ ' + err.message, 12000); });
-    });
-    ui = { root, btn, status };
-    setButton();
+
+    // keep clicks and keys away from the player underneath
+    for (const ev of ['mousedown', 'mouseup', 'click', 'dblclick', 'keydown', 'keyup']) {
+      root.addEventListener(ev, (e) => e.stopPropagation());
+    }
+    btn.addEventListener('click', onMainClick);
+    const openSettings = () => bg('openOptions').catch(() => {});
+    gear.addEventListener('click', openSettings);
+    action.addEventListener('click', openSettings);
+
+    ui = { root, btn, label, status, text, action, bar, fill };
+    render();
   }
 
-  function setButton() {
+  function render() {
     if (!ui) return;
-    ui.btn.textContent = state.running ? '⏹ Stop dubbing' : '🔊 Dub this video';
-    ui.btn.classList.toggle('on', state.running);
+    const lang = LANGS[state.targetLang] || state.targetLang;
+    ui.root.dataset.phase = state.phase;
+    ui.label.textContent =
+      state.phase === 'idle' ? `Dub in ${lang}` :
+      state.phase === 'preparing' ? 'Preparing… (cancel)' : 'Stop dubbing';
+    ui.btn.title = state.phase === 'idle' ? `Dub this video in ${lang} with OpenDub` : 'Stop OpenDub';
+    const showBar = state.phase !== 'idle' && state.translating;
+    ui.bar.style.display = showBar ? '' : 'none';
+    ui.fill.style.width = Math.round(state.progress * 100) + '%';
   }
 
   let statusTimer = null;
-  function setStatus(msg, hideAfterMs) {
+  function setStatus(msg, o) {
     if (!ui) return;
+    o = o || {};
     clearTimeout(statusTimer);
-    ui.status.textContent = msg || '';
+    ui.text.textContent = msg || '';
     ui.status.classList.toggle('show', !!msg);
-    if (msg && hideAfterMs) statusTimer = setTimeout(() => ui.status.classList.remove('show'), hideAfterMs);
+    ui.status.classList.toggle('error', !!o.error);
+    ui.action.style.display = o.settings ? '' : 'none';
+    ui.root.classList.toggle('has-status', !!msg);
+    if (msg && o.hideAfter) {
+      statusTimer = setTimeout(() => {
+        ui.status.classList.remove('show');
+        ui.root.classList.remove('has-status');
+      }, o.hideAfter);
+    }
+  }
+
+  function onMainClick() {
+    if (state.phase !== 'idle') return stop('Dubbing stopped');
+    start().catch((err) => fail(err));
+  }
+
+  function fail(err) {
+    stop();
+    const settings = err instanceof SettingsError || /API key|settings/i.test(err.message);
+    setStatus(err.message, { error: true, settings, hideAfter: 20000 });
   }
 
   function currentVideoId() {
-    const m = location.pathname.match(/^\/embed\/([\w-]{6,})/);
+    const m = location.pathname.match(/^\/(?:embed|live)\/([\w-]{6,})/);
     if (m) return m[1];
     return new URLSearchParams(location.search).get('v');
   }
 
+  chrome.storage.local.get({ targetLang: DEFAULTS.targetLang }, (s) => { state.targetLang = s.targetLang; render(); });
+  chrome.storage.onChanged.addListener((ch) => {
+    if (ch.targetLang) { state.targetLang = ch.targetLang.newValue; render(); }
+  });
+
   setInterval(() => {
-    ensureButton();
-    // YouTube in-app navigation: stop if the video changes
-    if (state.running && state.videoId && currentVideoId() && currentVideoId() !== state.videoId) stop('New video: dubbing stopped');
+    ensureUi();
+    // in-app navigation: stop if the video changes
+    const id = currentVideoId();
+    if (state.phase !== 'idle' && state.videoId && id && id !== state.videoId) stop('New video: dubbing stopped');
   }, 1000);
+
+  // captions the player loaded before this script started
+  hook('getCaptured').then((r) => { for (const it of (r && r.items) || []) rememberCaptions(it.url, it.text); }).catch(() => {});
 
   // ---------- Pipeline ----------
   async function loadSettings() {
     const s = await chrome.storage.local.get(DEFAULTS);
     const missing = [];
-    if (s.translateProvider === 'anthropic' && !s.anthropicKey) missing.push('Anthropic key');
-    if (s.translateProvider === 'openai' && (!s.openaiKey || !s.openaiModel)) missing.push('OpenAI key and model (translation)');
-    if (s.translateProvider === 'gemini' && (!s.geminiKey || !s.geminiModel)) missing.push('Gemini key and model');
-    if (s.ttsProvider === 'openai' && !s.openaiKey) missing.push('OpenAI key (voice)');
-    if (s.ttsProvider === 'elevenlabs' && (!s.elevenKey || !s.elevenVoiceId)) missing.push('ElevenLabs key and voice');
-    if (missing.length) {
-      bg('openOptions').catch(() => {});
-      throw new Error('Incomplete settings: ' + missing.join(', ') + '. The settings page has just opened.');
-    }
+    if (s.translateProvider === 'anthropic' && !s.anthropicKey) missing.push('an Anthropic API key');
+    if (s.translateProvider === 'openai' && (!s.openaiKey || !s.openaiModel)) missing.push('an API key and a model for translation');
+    if (s.translateProvider === 'gemini' && (!s.geminiKey || !s.geminiModel)) missing.push('a Gemini API key and model');
+    if (s.ttsProvider === 'openai' && !s.openaiKey) missing.push('an OpenAI API key for the voice');
+    if (s.ttsProvider === 'elevenlabs' && (!s.elevenKey || !s.elevenVoiceId)) missing.push('an ElevenLabs API key and voice ID');
+    if (missing.length) throw new SettingsError('Almost there: add ' + missing.join(' and ') + '.');
     return s;
   }
 
@@ -148,8 +255,8 @@
            manual[0] || tracks[0] || null;
   }
 
-  function captureCaptions(track) {
-    const cached = capturedByLang.get(track.languageCode);
+  function captureCaptions(track, videoId) {
+    const cached = capturedByLang.get(videoId + '|' + track.languageCode);
     if (cached) return Promise.resolve(cached);
     return new Promise((resolve, reject) => {
       const waiter = (url, text) => {
@@ -164,8 +271,8 @@
       };
       const to = setTimeout(() => {
         cleanup();
-        reject(new Error('Could not fetch the captions: the player did not load the track.'));
-      }, 10000);
+        reject(new Error('Could not load the captions of this video. Start the video, then try again.'));
+      }, 12000);
       function cleanup() {
         clearTimeout(to);
         const i = capWaiters.indexOf(waiter);
@@ -176,37 +283,60 @@
     }).finally(() => { hook('disableCaptions').catch(() => {}); });
   }
 
-  async function pool(items, n, fn) {
-    let i = 0;
-    const workers = Array.from({ length: Math.min(n, items.length) }, async () => {
-      while (i < items.length && state.running) {
-        const k = i++;
-        await fn(items[k], k);
-      }
-    });
-    await Promise.all(workers);
-  }
-
-  async function translateAll(segs, settings) {
-    const CHUNK = 40;
+  // Translates in the background, starting from where the viewer is, so playback can begin early.
+  function startTranslation(segs, settings, alive, cacheKey) {
+    const CHUNK = 30;
     const chunks = [];
-    for (let i = 0; i < segs.length; i += CHUNK) chunks.push(segs.slice(i, i + CHUNK));
+    for (let i = 0; i < segs.length; i += CHUNK) chunks.push({ from: i, to: Math.min(i + CHUNK, segs.length), status: 'todo', tries: 0 });
+    state.translating = true;
+    state.progress = 0;
     let done = 0;
-    const run = async (chunk) => {
-      const first = chunk[0].id;
-      const context = segs.slice(Math.max(0, first - 4), first).map((s) => s.text);
-      const res = await bg('translate', { settings, items: chunk.map((s) => ({ id: s.id, text: s.text })), context });
-      for (const s of chunk) if (res[s.id] != null) s.tr = res[s.id];
+
+    const pickNext = () => {
+      const idx = state.scheduler ? state.scheduler.indexAt(state.video.currentTime) : 0;
+      return chunks.find((c) => c.status === 'todo' && c.to > idx) || chunks.find((c) => c.status === 'todo');
     };
-    await pool(chunks, 2, async (chunk) => {
-      await run(chunk);
-      const missing = chunk.filter((s) => s.tr == null);
-      if (missing.length) { try { await run(missing); } catch (_) {} }
-      for (const s of chunk) if (s.tr == null) s.tr = s.text; // last resort: original text
-      done += chunk.length;
-      setStatus(`Translating… ${done}/${segs.length} sentences`);
+
+    const run = async (c) => {
+      const part = segs.slice(c.from, c.to);
+      const ask = async (list) => {
+        const context = segs.slice(Math.max(0, list[0].id - 4), list[0].id).map((s) => s.text);
+        const res = await bg('translate', { settings, items: list.map((s) => ({ id: s.id, text: s.text })), context });
+        for (const s of list) if (res[s.id] != null) s.tr = res[s.id];
+      };
+      await ask(part);
+      const missing = part.filter((s) => s.tr == null);
+      if (missing.length) { try { await ask(missing); } catch (_) {} }
+      for (const s of part) if (s.tr == null) s.tr = s.text; // last resort: original text
+    };
+
+    const worker = async () => {
+      while (alive()) {
+        const c = pickNext();
+        if (!c) return;
+        c.status = 'run';
+        try {
+          await run(c);
+          c.status = 'done';
+          done += c.to - c.from;
+          state.progress = done / segs.length;
+          render();
+        } catch (err) {
+          if (!alive()) return;
+          if (++c.tries >= 2) { fail(new Error('Translation failed. ' + err.message)); return; }
+          c.status = 'todo';
+          await sleep(1500);
+        }
+      }
+    };
+
+    Promise.all([worker(), worker()]).then(() => {
+      if (!alive() || chunks.some((c) => c.status !== 'done')) return;
+      state.translating = false;
+      render();
+      if (state.phase === 'on' && !state.autoPaused) setStatus('Dubbing on', { hideAfter: 3000 });
+      bg('cacheSet', { key: cacheKey, value: segs }).catch(() => {});
     });
-    if (!state.running) throw new Error('Stopped');
   }
 
   function hash(str) {
@@ -231,79 +361,127 @@
       a.src = url;
     });
 
-  async function fetchClip(seg, settings) {
+  async function fetchClip(seg, settings, alive) {
     state.pending.add(seg.id);
     try {
       const voice = settings.ttsProvider === 'openai'
-        ? `${settings.openaiTtsModel}:${settings.openaiVoice}:${hash(settings.ttsInstructions || '')}`
+        ? `${settings.openaiTtsBase}:${settings.openaiTtsModel}:${settings.openaiVoice}:${hash(settings.ttsInstructions || '')}`
         : `${settings.elevenModel}:${settings.elevenVoiceId}`;
       const cacheKey = `au|${settings.ttsProvider}|${voice}|${hash(seg.tr)}|${seg.tr.length}`;
       const r = await bg('tts', { settings, text: seg.tr, cacheKey });
-      if (!state.running) return;
+      if (!alive()) return;
       const url = URL.createObjectURL(b64ToBlob(r.b64, r.mime));
-      state.clips.set(seg.id, { url, duration: await getDuration(url) });
+      const duration = await getDuration(url);
+      if (!alive()) { URL.revokeObjectURL(url); return; }
+      state.clips.set(seg.id, { url, duration });
+      state.ttsFailStreak = 0;
     } catch (err) {
+      if (!alive()) return;
       state.failed.set(seg.id, (state.failed.get(seg.id) || 0) + 1);
-      setStatus('⚠️ Voice: ' + err.message, 8000);
+      if (++state.ttsFailStreak >= 3) fail(new Error('The voice could not be generated. ' + err.message));
     } finally {
       state.pending.delete(seg.id);
     }
   }
 
-  async function prefetchLoop(video, settings, videoId) {
-    while (state.running && state.videoId === videoId) {
-      const idx = state.scheduler.indexAt(video.currentTime);
-      const wanted = state.segments
-        .slice(idx, idx + settings.prefetch)
-        .filter((s) => !state.clips.has(s.id) && !state.pending.has(s.id) && (state.failed.get(s.id) || 0) < 2);
-      for (const s of wanted) {
-        if (state.pending.size >= 3) break;
-        fetchClip(s, settings);
+  function announceOn() {
+    state.phase = 'on';
+    render();
+    if (state.translating) setStatus('Dubbing on. Translating the rest of the video…');
+    else setStatus('Dubbing on', { hideAfter: 3000 });
+  }
+
+  // Prepares the next clips and, like a video player buffering, briefly pauses the video
+  // when the next sentence is not ready yet.
+  async function mainLoop(settings, alive) {
+    const video = state.video;
+    while (alive()) {
+      if (!adShowing()) {
+        const sch = state.scheduler;
+        const idx = sch.indexAt(video.currentTime);
+        const wanted = state.segments
+          .slice(idx, idx + settings.prefetch)
+          .filter((s) => s.tr != null && !state.clips.has(s.id) && !state.pending.has(s.id) && (state.failed.get(s.id) || 0) < 2);
+        for (const s of wanted) {
+          if (state.pending.size >= 3) break;
+          fetchClip(s, settings, alive);
+        }
+        for (const [id, clip] of state.clips) {
+          if (id < idx - 30) { URL.revokeObjectURL(clip.url); state.clips.delete(id); }
+        }
+
+        const nxt = state.segments[sch.next];
+        const waiting = !!nxt && nxt.start - video.currentTime <= 0.4 &&
+          !state.clips.has(nxt.id) && (state.failed.get(nxt.id) || 0) < 2;
+        if (waiting && !video.paused && !state.autoPaused) {
+          state.autoPaused = true;
+          video.pause();
+          setStatus(nxt.tr == null ? 'Translating…' : 'Preparing the voice…');
+        } else if (!waiting && state.autoPaused) {
+          state.autoPaused = false;
+          video.play().catch(() => {});
+          announceOn();
+        } else if (!waiting && state.phase === 'preparing' &&
+                   (!nxt || state.clips.has(nxt.id) || (state.failed.get(nxt.id) || 0) >= 2)) {
+          announceOn();
+        }
       }
-      // free memory for clips far behind
-      for (const [id, clip] of state.clips) {
-        if (id < idx - 30) { URL.revokeObjectURL(clip.url); state.clips.delete(id); }
-      }
-      await sleep(300);
+      await sleep(250);
     }
   }
 
   async function start() {
-    state.running = true;
-    state.skipped = 0;
-    setButton();
-    const settings = await loadSettings();
+    const my = ++state.session;
+    const alive = () => state.session === my;
+    state.phase = 'preparing';
+    state.ttsFailStreak = 0;
+    render();
+    setStatus('Getting ready…');
 
-    setStatus('Connecting to the player…');
-    let info = null;
-    for (let i = 0; i < 8; i++) {
-      info = await hook('info');
-      if (info.tracks && info.tracks.length) break;
-      await sleep(400);
-    }
-    const videoId = info.videoId || currentVideoId();
+    const settings = await loadSettings();
     const video = document.querySelector('#movie_player video, .html5-video-player video') || document.querySelector('video');
-    if (!video) throw new Error('Video element not found');
+    if (!video) throw new Error('No video found on this page.');
+    state.video = video;
+
+    while (alive() && adShowing()) {
+      setStatus('Waiting for the ad to finish…');
+      await sleep(500);
+    }
+    if (!alive()) return;
+    setStatus('Reading the captions…');
+
+    // Caption tracks are only known once the video has started loading.
+    let info = await hook('info');
+    if (!(info.tracks && info.tracks.length)) {
+      await hook('play').catch(() => {});
+      for (let i = 0; i < 25 && alive(); i++) {
+        await sleep(400);
+        info = await hook('info');
+        if (info.tracks && info.tracks.length) break;
+      }
+    }
+    if (!alive()) return;
+    const videoId = info.videoId || currentVideoId();
     state.videoId = videoId;
 
     const model = { anthropic: settings.anthropicModel, openai: settings.openaiModel, gemini: settings.geminiModel }[settings.translateProvider];
-    const key = `tr|v1|${videoId}|${settings.targetLang}|${settings.translateProvider}|${model}|${hash(settings.glossary)}`;
-    let segments = await bg('cacheGet', { key });
+    const cacheKey = `tr|v2|${videoId}|${settings.targetLang}|${settings.translateProvider}|${model}|${hash(settings.glossary)}`;
+    let segments = await bg('cacheGet', { key: cacheKey });
+    let needTranslation = false;
 
     if (!segments) {
-      const track = pickTrack(info.tracks || [], settings.sourceLang);
-      if (!track) throw new Error('This video has no captions (not even auto-generated ones): OpenDub needs them.');
-      setStatus('Fetching captions…');
-      const text = await captureCaptions(track);
-      const segs = C.segment(C.parseTimedText(text));
-      if (!segs.length) throw new Error('Empty captions');
-      setStatus(`Translating… 0/${segs.length} sentences`);
-      await translateAll(segs, settings);
-      segments = segs;
-      bg('cacheSet', { key, value: segments }).catch(() => {});
+      const track = pickTrack(info.tracks || [], String(settings.sourceLang || 'en').toLowerCase());
+      if (!track) throw new Error('This video has no captions, not even automatic ones. OpenDub needs captions to dub a video.');
+      const text = await captureCaptions(track, videoId);
+      if (!alive()) return;
+      segments = C.segment(C.parseTimedText(text));
+      if (!segments.length) throw new Error('The captions of this video are empty.');
+      needTranslation = true;
     }
-    if (!state.running) return;
+    if (!alive()) return;
     state.segments = segments;
+    state.translating = false;
+    state.progress = 1;
 
     try {
       state.savedVolume = await hook('getVolume');
@@ -315,27 +493,38 @@
       segments,
       getClip: (id) => state.clips.get(id) || null,
       maxSpeedup: Number(settings.maxSpeedup) || 1.3,
-      onEvent: (kind) => { if (kind === 'skip') state.skipped++; }
+      isBlocked: adShowing
     });
     state.scheduler.start();
-    prefetchLoop(video, settings, videoId);
-    setStatus(`✅ Dubbing on (${segments.length} sentences)`, 5000);
+    if (needTranslation) startTranslation(segments, settings, alive, cacheKey);
+    render();
+    setStatus(needTranslation ? 'Translating…' : 'Preparing the voice…');
     if (video.paused) video.play().catch(() => {});
+    mainLoop(settings, alive);
   }
 
+  function restoreVolume() {
+    if (!state.savedVolume) return;
+    hook('setVolume', { volume: state.savedVolume.volume, mute: state.savedVolume.muted }).catch(() => {});
+    state.savedVolume = null;
+  }
+  // The player remembers its volume across pages: never leave it turned down.
+  window.addEventListener('pagehide', restoreVolume);
+
   function stop(msg) {
-    state.running = false;
+    state.session++;
+    state.phase = 'idle';
     if (state.scheduler) state.scheduler.stop();
     state.scheduler = null;
-    if (state.savedVolume) {
-      hook('setVolume', { volume: state.savedVolume.volume, mute: state.savedVolume.muted }).catch(() => {});
-      state.savedVolume = null;
-    }
+    restoreVolume();
+    if (state.autoPaused && state.video) state.video.play().catch(() => {});
+    state.autoPaused = false;
+    state.translating = false;
     for (const clip of state.clips.values()) URL.revokeObjectURL(clip.url);
     state.clips.clear();
     state.pending.clear();
     state.failed.clear();
-    setButton();
-    setStatus(msg || '', 4000);
+    render();
+    setStatus(msg || '', { hideAfter: 3000 });
   }
 })();

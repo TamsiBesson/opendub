@@ -103,7 +103,7 @@
 
   // Groups words/lines into sentences: split on final punctuation, silence, max duration or max length.
   function segment(tokens, opts) {
-    const o = Object.assign({ maxDur: 12, maxGap: 1.5, minDur: 1.2, maxWords: 45 }, opts || {});
+    const o = Object.assign({ maxDur: 10, maxGap: 1.2, minDur: 1.2, maxWords: 40 }, opts || {});
     const out = [];
     let cur = null;
     let words = 0;

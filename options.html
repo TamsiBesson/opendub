@@ -2,82 +2,119 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>OpenDub settings</title>
   <style>
-    :root { color-scheme: light dark; }
-    body { font: 14px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; max-width: 720px; margin: 32px auto; padding: 0 20px; }
-    h1 { font-size: 22px; margin-bottom: 4px; }
-    p.lead { margin-top: 0; opacity: .75; }
-    fieldset { border: 1px solid rgba(127,127,127,.35); border-radius: 10px; padding: 14px 18px 18px; margin: 18px 0; }
-    legend { font-weight: 600; padding: 0 6px; }
-    label { display: block; margin-top: 12px; font-weight: 500; }
-    small { display: block; opacity: .7; font-weight: 400; }
-    input[type=text], input[type=password], input[type=number], select, textarea { width: 100%; box-sizing: border-box; padding: 7px 9px; margin-top: 4px; border-radius: 6px; border: 1px solid rgba(127,127,127,.45); font: inherit; background: transparent; }
-    textarea { min-height: 70px; }
+    :root {
+      color-scheme: light dark;
+      --bg: #f5f6fa; --card: #fff; --text: #1c1f2b; --muted: #636a7e; --line: #dfe2ec;
+      --accent: #5b4cf5; --accent2: #14b8a6; --ok: #0f8a5f; --err: #c62828;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #12131c; --card: #1b1d2a; --text: #eceef6; --muted: #a0a7bd; --line: #2e3145; --ok: #4fd1a5; --err: #ff8a80; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    main { max-width: 640px; margin: 0 auto; padding: 36px 20px 120px; }
+    header { display: flex; align-items: center; gap: 14px; margin-bottom: 6px; }
+    header img { width: 44px; height: 44px; }
+    h1 { font-size: 24px; margin: 0; }
+    .lead { color: var(--muted); margin: 6px 0 26px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px 22px; margin-bottom: 16px; }
+    .card h2 { display: flex; align-items: center; gap: 10px; font-size: 17px; margin: 0 0 4px; }
+    .num { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: #fff; font-size: 14px; background: linear-gradient(135deg, var(--accent), var(--accent2)); }
+    .hint { color: var(--muted); font-size: 13.5px; margin: 0 0 6px; }
+    label { display: block; margin-top: 14px; font-weight: 600; font-size: 14px; }
+    label small { display: block; font-weight: 400; color: var(--muted); font-size: 13px; margin-top: 1px; }
+    input[type=text], input[type=password], input[type=number], select, textarea {
+      width: 100%; margin-top: 6px; padding: 9px 11px; border-radius: 9px; border: 1px solid var(--line);
+      background: var(--bg); color: var(--text); font: inherit;
+    }
+    input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+    textarea { min-height: 72px; resize: vertical; }
     .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    @media (max-width: 520px) { .row { grid-template-columns: 1fr; } }
+    .key { display: block; position: relative; }
+    .key input { padding-right: 64px; }
+    .key button { position: absolute; right: 6px; top: 11px; height: 30px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--accent); font: 600 13px inherit; cursor: pointer; }
+    @media (prefers-color-scheme: dark) { .key button, a { color: #9d93ff; } }
     .provider { display: none; }
     .provider.show { display: block; }
-    .actions { display: flex; gap: 10px; align-items: center; margin: 22px 0 40px; }
-    button { padding: 8px 16px; border-radius: 8px; border: 1px solid rgba(127,127,127,.45); font: inherit; cursor: pointer; background: transparent; }
-    button.primary { background: #1a73e8; color: #fff; border-color: #1a73e8; }
-    #msg { opacity: .85; }
+    .test { display: flex; align-items: flex-start; gap: 12px; margin-top: 18px; }
+    button.secondary, button.primary { height: 38px; padding: 0 16px; border-radius: 10px; font: 600 14px inherit; cursor: pointer; white-space: nowrap; }
+    button.secondary { background: transparent; color: var(--text); border: 1px solid var(--line); }
+    button.secondary:hover { border-color: var(--accent); }
+    button.primary { border: 0; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent2)); }
+    button:disabled { opacity: .55; cursor: default; }
+    .result { font-size: 13.5px; padding-top: 8px; min-height: 20px; overflow-wrap: anywhere; }
+    .result.ok { color: var(--ok); } .result.err { color: var(--err); }
+    details { margin-bottom: 16px; }
+    details > summary { cursor: pointer; font-weight: 600; padding: 8px 2px; color: var(--muted); }
+    details .card { margin-top: 8px; }
+    footer { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); }
+    footer div { max-width: 640px; margin: 0 auto; padding: 12px 20px; display: flex; align-items: center; gap: 14px; }
+    #msg { font-size: 14px; color: var(--muted); }
+    #msg.ok { color: var(--ok); } #msg.err { color: var(--err); }
+    a { color: var(--accent); }
   </style>
 </head>
 <body>
-  <h1>OpenDub settings</h1>
-  <p class="lead">Your keys stay in this browser (the extension's local storage) and are only sent to the provider you choose.</p>
+<main>
+  <header><img src="icons/icon128.png" alt=""><h1>OpenDub</h1></header>
+  <p class="lead">Three steps, then open a video and click <b>Dub</b> on the player. Your keys stay in this browser and are only sent to the provider you choose.</p>
 
   <form id="form">
-    <fieldset>
-      <legend>Languages</legend>
+    <section class="card">
+      <h2><span class="num">1</span>Language</h2>
       <div class="row">
-        <label>Video language
-          <input type="text" name="sourceLang" placeholder="en">
-          <small>Code of the caption track to use (en, es…).</small>
+        <label>Dub videos in
+          <select name="targetLang" id="targetLang"></select>
         </label>
-        <label>Dubbing language
-          <select name="targetLang">
-            <option value="fr">French</option>
-            <option value="en">English</option>
-            <option value="es">Spanish</option>
-            <option value="de">German</option>
-            <option value="it">Italian</option>
-            <option value="pt">Portuguese</option>
-          </select>
+        <label>Videos are in
+          <input type="text" name="sourceLang" placeholder="en">
+          <small>Language code of the captions (en, es, de…).</small>
         </label>
       </div>
-    </fieldset>
+    </section>
 
-    <fieldset>
-      <legend>Translation</legend>
+    <section class="card">
+      <h2><span class="num">2</span>Translation</h2>
+      <p class="hint">The AI model that translates the captions.</p>
       <label>Provider
         <select name="translateProvider" data-switch="tr">
           <option value="anthropic">Anthropic (Claude)</option>
-          <option value="openai">OpenAI or compatible</option>
+          <option value="openai">OpenAI, or any OpenAI-compatible API</option>
           <option value="gemini">Google Gemini</option>
         </select>
       </label>
       <div class="provider" data-group="tr" data-value="anthropic">
-        <label>Anthropic API key <input type="password" name="anthropicKey" autocomplete="off"></label>
-        <label>Model <input type="text" name="anthropicModel"></label>
+        <label>API key <small>From console.anthropic.com</small>
+          <span class="key"><input type="password" name="anthropicKey" autocomplete="off" spellcheck="false"><button type="button" data-reveal>Show</button></span>
+        </label>
+        <label>Model <input type="text" name="anthropicModel" spellcheck="false"></label>
       </div>
       <div class="provider" data-group="tr" data-value="openai">
-        <label>API key <small>Also used for the OpenAI voice.</small><input type="password" name="openaiKey" autocomplete="off"></label>
-        <label>Base URL <small>Keep the default for OpenAI; otherwise, the URL of a compatible service (OpenRouter, Mistral, local server…).</small><input type="text" name="openaiBase"></label>
-        <label>Model <small>Exact model name at this provider.</small><input type="text" name="openaiModel"></label>
+        <label>API key
+          <span class="key"><input type="password" name="openaiKey" autocomplete="off" spellcheck="false"><button type="button" data-reveal>Show</button></span>
+        </label>
+        <label>Model <small>Exact model name at your provider.</small><input type="text" name="openaiModel" spellcheck="false"></label>
+        <label>API address <small>Keep the default for OpenAI. Change it for OpenRouter, Mistral, a local server…</small><input type="text" name="openaiBase" spellcheck="false"></label>
       </div>
       <div class="provider" data-group="tr" data-value="gemini">
-        <label>Gemini API key <input type="password" name="geminiKey" autocomplete="off"></label>
-        <label>Model <small>Exact model name (see Google AI Studio).</small><input type="text" name="geminiModel"></label>
+        <label>API key <small>From Google AI Studio</small>
+          <span class="key"><input type="password" name="geminiKey" autocomplete="off" spellcheck="false"><button type="button" data-reveal>Show</button></span>
+        </label>
+        <label>Model <small>Exact model name.</small><input type="text" name="geminiModel" spellcheck="false"></label>
       </div>
-      <label>Terms to keep in English
-        <textarea name="glossary"></textarea>
-        <small>Separated by commas or line breaks.</small>
-      </label>
-    </fieldset>
+      <div class="test">
+        <button type="button" class="secondary" id="testTr">Test translation</button>
+        <div class="result" id="trResult"></div>
+      </div>
+    </section>
 
-    <fieldset>
-      <legend>Voice</legend>
+    <section class="card">
+      <h2><span class="num">3</span>Voice</h2>
+      <p class="hint">The voice that reads the translation aloud.</p>
       <label>Provider
         <select name="ttsProvider" data-switch="tts">
           <option value="openai">OpenAI</option>
@@ -85,45 +122,66 @@
         </select>
       </label>
       <div class="provider" data-group="tts" data-value="openai">
-        <label>OpenAI API key <small>Same field as the OpenAI translation key.</small><input type="password" name="openaiKey" autocomplete="off" data-mirror></label>
+        <label>OpenAI API key <small>Shared with the OpenAI translation key, if you use both.</small>
+          <span class="key"><input type="password" name="openaiKey" autocomplete="off" spellcheck="false"><button type="button" data-reveal>Show</button></span>
+        </label>
         <div class="row">
-          <label>Voice model <input type="text" name="openaiTtsModel"></label>
           <label>Voice
-            <input type="text" name="openaiVoice" list="voices">
+            <input type="text" name="openaiVoice" list="voices" spellcheck="false">
             <datalist id="voices">
               <option value="alloy"><option value="ash"><option value="ballad"><option value="coral"><option value="echo">
               <option value="fable"><option value="nova"><option value="onyx"><option value="sage"><option value="shimmer"><option value="verse">
             </datalist>
           </label>
+          <label>Voice model <input type="text" name="openaiTtsModel" spellcheck="false"></label>
         </div>
-        <label>Style instructions <small>Used by the "gpt-4o…" voice models.</small><textarea name="ttsInstructions"></textarea></label>
+        <label>Speaking style <small>How the voice should sound.</small><textarea name="ttsInstructions"></textarea></label>
       </div>
       <div class="provider" data-group="tts" data-value="elevenlabs">
-        <label>ElevenLabs API key <input type="password" name="elevenKey" autocomplete="off"></label>
+        <label>API key
+          <span class="key"><input type="password" name="elevenKey" autocomplete="off" spellcheck="false"><button type="button" data-reveal>Show</button></span>
+        </label>
         <div class="row">
-          <label>Voice ID <small>Copied from your ElevenLabs voice library.</small><input type="text" name="elevenVoiceId"></label>
-          <label>Model <input type="text" name="elevenModel"></label>
+          <label>Voice ID <small>Copy it from your ElevenLabs voice library.</small><input type="text" name="elevenVoiceId" spellcheck="false"></label>
+          <label>Model <input type="text" name="elevenModel" spellcheck="false"></label>
         </div>
       </div>
-    </fieldset>
-
-    <fieldset>
-      <legend>Playback</legend>
-      <div class="row">
-        <label>Original voice volume <small>While dubbing, from 0 to 100.</small><input type="number" name="duckVolume" min="0" max="100" step="1"></label>
-        <label>Max voice speed-up <small>To fit the timing, pitch preserved (1.0 to 1.6).</small><input type="number" name="maxSpeedup" min="1" max="1.6" step="0.05"></label>
+      <div class="test">
+        <button type="button" class="secondary" id="testTts">Test voice</button>
+        <div class="result" id="ttsResult"></div>
       </div>
-      <label>Sentences prepared ahead <input type="number" name="prefetch" min="3" max="40" step="1"></label>
-    </fieldset>
+    </section>
 
-    <div class="actions">
-      <button type="submit" class="primary">Save</button>
-      <button type="button" id="clear">Clear cache</button>
-      <span id="msg"></span>
-    </div>
+    <details>
+      <summary>Advanced options</summary>
+      <section class="card">
+        <label>Words to keep in English
+          <textarea name="glossary"></textarea>
+          <small>Technical terms the translation should not translate. Separate them with commas.</small>
+        </label>
+        <div class="row">
+          <label>Original voice volume <small>While dubbing, 0 to 100.</small><input type="number" name="duckVolume" min="0" max="100" step="1"></label>
+          <label>Max voice speed-up <small>To keep up with the video (1.0 to 1.6).</small><input type="number" name="maxSpeedup" min="1" max="1.6" step="0.05"></label>
+        </div>
+        <div class="row">
+          <label>Sentences prepared ahead <input type="number" name="prefetch" min="3" max="40" step="1"></label>
+          <label>OpenAI voice API address <small>Change it to use a local voice server.</small><input type="text" name="openaiTtsBase" spellcheck="false"></label>
+        </div>
+        <div class="test">
+          <button type="button" class="secondary" id="clear">Clear saved translations and voices</button>
+          <div class="result" id="clearResult"></div>
+        </div>
+      </section>
+    </details>
   </form>
+</main>
 
-  <script src="src/defaults.js"></script>
-  <script src="options.js"></script>
+<footer><div>
+  <button type="submit" form="form" class="primary" id="save">Save</button>
+  <span id="msg"></span>
+</div></footer>
+
+<script src="src/defaults.js"></script>
+<script src="options.js"></script>
 </body>
 </html>

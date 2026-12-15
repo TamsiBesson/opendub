@@ -7,10 +7,11 @@ You bring your own API key: OpenDub has no server, no account and no subscriptio
 ## How it works
 
 1. **Captions:** the extension captures the caption track that the YouTube player downloads itself (manual captions first, auto-generated ones otherwise).
-2. **Segmentation:** words are grouped into timed sentences (punctuation, pauses, 12 s max).
-3. **Translation:** sentences are sent in batches of 40 to your LLM (Claude, OpenAI or any compatible API, Gemini), with surrounding context and a glossary of terms to keep in English.
+2. **Segmentation:** words are grouped into timed sentences (punctuation, pauses, 10 s max).
+3. **Translation:** sentences are sent in batches of 30 to your LLM (Claude, OpenAI or any compatible API, Gemini), with surrounding context and a glossary of terms to keep in English.
 4. **Voice:** each sentence is synthesized by OpenAI or ElevenLabs, 10 sentences ahead of playback.
-5. **Sync:** each sentence plays at its timestamp. When it overruns its slot, the voice speeds up to ×1.3 without changing pitch. Pause, seeking and playback-rate changes are followed, and the original voice is turned down while dubbing.
+5. **Progressive start:** translation begins where you are in the video and continues in the background, so dubbing starts after a few seconds even on long videos. If the next sentence is not ready, the video pauses briefly, like buffering.
+6. **Sync:** each sentence plays at its timestamp. When it overruns its slot, the voice speeds up to ×1.3 without changing pitch. Pause, seeking and playback-rate changes are followed, and the original voice is turned down while dubbing.
 
 Translations and voice clips are cached locally: rewatching a video costs nothing.
 
@@ -25,14 +26,16 @@ Translations and voice clips are cached locally: rewatching a video costs nothin
 
 - **Translation:** choose a provider and paste your key. For Claude, the default model is `claude-sonnet-5-5`. For OpenAI and Gemini, enter the exact model name.
 - **Voice:**
-  - *OpenAI*: `gpt-4o-mini-tts` by default, which accepts style instructions (tone, pace); pick a voice (`coral`, `sage`, `ash`…).
+  - *OpenAI*: `gpt-4o-mini-tts` by default (or any server exposing an OpenAI-style `/audio/speech` endpoint, including local ones, via the advanced options), which accepts style instructions (tone, pace); pick a voice (`coral`, `sage`, `ash`…).
   - *ElevenLabs*: the most natural voices; paste the ID of a voice from your library. The `eleven_multilingual_v2` model handles French and many other languages.
 - **Glossary:** terms to leave in English (loss, embedding…).
 - **Original voice volume:** 15% by default.
 
 ## Usage
 
-Start a video, then click **🔊 Dub this video** in the top-right corner of the player. The first time, translation takes from a few seconds to a minute depending on the video length. Progress is shown under the button.
+Open a video, then click **Dub in French** (or your language) in the top-right corner of the player. Dubbing starts after a few seconds; a progress bar shows the translation of the rest of the video. Click **Stop dubbing** to go back to the original sound. The gear button opens the settings.
+
+The settings page has a **Test translation** and a **Test voice** button to check your keys before watching anything.
 
 ## Cost (paid directly to your provider)
 
