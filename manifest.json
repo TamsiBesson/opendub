@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "OpenDub — Live AI video dubbing",
   "short_name": "OpenDub",
-  "version": "0.2.0",
-  "description": "Live AI dubbing for YouTube videos: captions translated by your own LLM, read aloud by a natural voice. Bring your own API key.",
+  "version": "0.3.0",
+  "description": "Dub YouTube and embedded YouTube players with captions or experimental Voxtral tab-audio capture. Other players need adapters.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -12,24 +12,26 @@
   },
   "permissions": [
     "storage",
-    "unlimitedStorage"
+    "unlimitedStorage",
+    "tabCapture",
+    "offscreen"
   ],
   "host_permissions": [
     "https://api.anthropic.com/*",
     "https://api.openai.com/*",
     "https://generativelanguage.googleapis.com/*",
-    "https://api.elevenlabs.io/*"
+    "https://api.elevenlabs.io/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
   ],
   "optional_host_permissions": [
-    "https://*/*",
-    "http://localhost/*",
-    "http://127.0.0.1/*"
+    "https://*/*"
   ],
   "background": {
     "service_worker": "src/background.js"
   },
   "action": {
-    "default_title": "OpenDub settings",
+    "default_title": "OpenDub: toggle captions dubbing, or start/stop tab-audio capture in experimental mode",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",
@@ -58,7 +60,9 @@
       "js": [
         "src/defaults.js",
         "src/captions.js",
+        "src/live.js",
         "src/scheduler.js",
+        "src/offscreen-audio.js",
         "src/content.js"
       ],
       "css": [
@@ -68,5 +72,5 @@
       "all_frames": true
     }
   ],
-  "minimum_chrome_version": "111"
+  "minimum_chrome_version": "116"
 }

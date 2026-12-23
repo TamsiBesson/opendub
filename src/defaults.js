@@ -4,8 +4,15 @@ self.OPENDUB_DEFAULTS = {
   sourceLang: 'en',
   targetLang: 'fr',
 
-  // Translation: 'anthropic' | 'openai' | 'gemini'
-  translateProvider: 'anthropic',
+  // Input: 'captions' is the stable path; 'tab' is the experimental Voxtral path.
+  audioMode: 'captions',
+
+  // Translation: 'mistral' uses the loopback OpenDub server so the Mistral key stays server-side.
+  // Existing providers remain available for backwards compatibility.
+  translateProvider: 'mistral',
+  mistralModel: 'mistral-5-flash',
+  mistralServerUrl: 'http://127.0.0.1:8787',
+  mistralServerToken: '',
   anthropicKey: '',
   anthropicModel: 'claude-sonnet-5-5',
   openaiKey: '',
@@ -14,8 +21,10 @@ self.OPENDUB_DEFAULTS = {
   geminiKey: '',
   geminiModel: '',
 
-  // Voice: 'openai' | 'elevenlabs'
-  ttsProvider: 'openai',
+  // Voice: 'voxtral' uses Voxtral Mini TTS 3.1 through the same loopback server.
+  ttsProvider: 'voxtral',
+  voxtralModel: 'voxtral-mini-tts-3-1',
+  voxtralVoiceId: 'voice_592', // Marie, French preset; test the voice with the 3.1 model.
   openaiTtsBase: 'https://api.openai.com/v1', // any endpoint exposing /audio/speech (e.g. a local TTS server)
   openaiTtsModel: 'gpt-4o-mini-tts',
   openaiVoice: 'coral',
@@ -23,6 +32,13 @@ self.OPENDUB_DEFAULTS = {
   elevenKey: '',
   elevenVoiceId: '',
   elevenModel: 'eleven_multilingual_v2',
+
+  // Experimental tab-audio pipeline. The delay is a deliberate dubbing lag, not a promise of lip sync.
+  realtimeModel: 'voxtral-mini-transcribe-realtime-3-1',
+  realtimeDelayMs: 480,
+  liveDelayMs: 4000,
+  liveCloseDelayMs: 900,
+  captureSampleRate: 16000,
 
   // Terms kept in English in the translation
   glossary: 'loss, embedding, encoder, decoder, batch, epoch, dataset, token, transformer, attention, fine-tuning, overfitting, prompt',

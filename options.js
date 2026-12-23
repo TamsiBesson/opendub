@@ -5,7 +5,10 @@
   const SAMPLES = self.OPENDUB_SAMPLES;
   const form = document.getElementById('form');
   const msg = document.getElementById('msg');
-  const NUMERIC = new Set(['duckVolume', 'maxSpeedup', 'prefetch']);
+  const NUMERIC = new Set([
+    'duckVolume', 'maxSpeedup', 'prefetch',
+    'realtimeDelayMs', 'liveDelayMs', 'liveCloseDelayMs', 'captureSampleRate'
+  ]);
   const $ = (id) => document.getElementById(id);
 
   // language list
@@ -91,6 +94,14 @@
     });
   }
 
+  $('testServer').addEventListener('click', () => withButton($('testServer'), $('serverResult'), 'Checking the loopback server…', async () => {
+    const s = read();
+    const res = await bg('serverHealth', { settings: s });
+    if (!res.authorized) throw new Error('The server is reachable, but it rejected this OpenDub token.');
+    if (!res.mistralConfigured) throw new Error('The server is reachable, but MISTRAL_API_KEY is not configured.');
+    say($('serverResult'), '✓ Server, token and Mistral key are ready', 'ok');
+  }));
+
   $('testTr').addEventListener('click', () => withButton($('testTr'), $('trResult'), 'Translating a test sentence…', async () => {
     const s = read();
     await ensureAccess(s);
@@ -116,9 +127,15 @@
     e.preventDefault();
     try {
       const s = read();
+      if (s.audioMode === 'tab' && (s.translateProvider !== 'mistral' || s.ttsProvider !== 'voxtral')) {
+        throw new Error('Tab-audio mode requires Mistral translation and Voxtral voice.');
+      }
+      if ((s.audioMode === 'tab' || s.translateProvider === 'mistral' || s.ttsProvider === 'voxtral') && !s.mistralServerToken) {
+        throw new Error('Copy the OpenDub server token into the Mistral loopback server section.');
+      }
       await ensureAccess(s);
       await chrome.storage.local.set(s);
-      say(msg, '✓ Saved. Open a video and click “Dub” on the player.', 'ok');
+      say(msg, s.audioMode === 'tab' ? '✓ Saved. Play the video, then click the OpenDub toolbar icon.' : '✓ Saved. Open a video and click “Dub” on the player.', 'ok');
     } catch (err) {
       say(msg, err.message, 'err');
     }
