@@ -61,7 +61,7 @@
 <body>
 <main>
   <header><img src="icons/icon128.png" alt=""><h1>OpenDub</h1></header>
-  <p class="lead">Three steps, then open a video and click <b>Dub</b> on the player. Your keys stay in this browser and are only sent to the provider you choose.</p>
+  <p class="lead">Choose timed captions for the stable path, or tab audio for the experimental Voxtral path. Direct provider keys stay in this browser; the Mistral API key stays in your loopback server.</p>
 
   <form id="form">
     <section class="card">
@@ -72,21 +72,55 @@
         </label>
         <label>Videos are in
           <input type="text" name="sourceLang" placeholder="en">
-          <small>Language code of the captions (en, es, de…).</small>
+          <small>Source language code (en, es, de…).</small>
         </label>
+      </div>
+      <label>Input mode
+        <select name="audioMode" data-switch="mode">
+          <option value="captions">Timed captions (stable)</option>
+          <option value="tab">Tab audio + Voxtral Realtime (experimental)</option>
+        </select>
+      </label>
+      <div class="provider" data-group="mode" data-value="captions">
+        <p class="hint">Uses the YouTube caption track, then translates and synthesizes sentences ahead of playback. Start with the player’s Dub button.</p>
+      </div>
+      <div class="provider" data-group="mode" data-value="tab">
+        <p class="hint">Captures the whole tab after you click the OpenDub toolbar icon. Requires Chrome 116+, the local server, Mistral translation and Voxtral voice. This draft still requires a YouTube player; other platforms need an adapter. Pause, seek, rate changes and ads stop the session. No DRM bypass.</p>
       </div>
     </section>
 
     <section class="card">
-      <h2><span class="num">2</span>Translation</h2>
+      <h2><span class="num">2</span>Mistral loopback server</h2>
+      <p class="hint">Run <b>npm install</b> then <b>npm start</b> in the project’s server environment. The server prints a token if you did not set OPENDUB_SERVER_TOKEN. It listens only on loopback.</p>
+      <label>Server URL <small>Loopback HTTP only; the extension converts it to WebSocket for realtime audio.</small>
+        <input type="text" name="mistralServerUrl" spellcheck="false">
+      </label>
+      <label>OpenDub server token <small>Separate from your Mistral API key. Copy the token printed by the server.</small>
+        <span class="key"><input type="password" name="mistralServerToken" autocomplete="off" spellcheck="false"><button type="button" data-reveal>Show</button></span>
+      </label>
+      <label>Realtime transcription model
+        <input type="text" name="realtimeModel" spellcheck="false">
+      </label>
+      <div class="test">
+        <button type="button" class="secondary" id="testServer">Test local server</button>
+        <div class="result" id="serverResult"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><span class="num">3</span>Translation</h2>
       <p class="hint">The AI model that translates the captions.</p>
       <label>Provider
         <select name="translateProvider" data-switch="tr">
+          <option value="mistral">Mistral via the loopback server</option>
           <option value="anthropic">Anthropic (Claude)</option>
           <option value="openai">OpenAI, or any OpenAI-compatible API</option>
           <option value="gemini">Google Gemini</option>
         </select>
       </label>
+      <div class="provider" data-group="tr" data-value="mistral">
+        <label>Mistral translation model <small>Allowlisted by the local server.</small><input type="text" name="mistralModel" spellcheck="false"></label>
+      </div>
       <div class="provider" data-group="tr" data-value="anthropic">
         <label>API key <small>From console.anthropic.com</small>
           <span class="key"><input type="password" name="anthropicKey" autocomplete="off" spellcheck="false"><button type="button" data-reveal>Show</button></span>
@@ -113,14 +147,21 @@
     </section>
 
     <section class="card">
-      <h2><span class="num">3</span>Voice</h2>
+      <h2><span class="num">4</span>Voice</h2>
       <p class="hint">The voice that reads the translation aloud.</p>
       <label>Provider
         <select name="ttsProvider" data-switch="tts">
+          <option value="voxtral">Voxtral Mini TTS 3.1 via the loopback server</option>
           <option value="openai">OpenAI</option>
           <option value="elevenlabs">ElevenLabs</option>
         </select>
       </label>
+      <div class="provider" data-group="tts" data-value="voxtral">
+        <div class="row">
+          <label>Voxtral model <input type="text" name="voxtralModel" spellcheck="false"></label>
+          <label>Voice ID <small>Default: Marie (voice_592). Test this preset with 3.1.</small><input type="text" name="voxtralVoiceId" spellcheck="false"></label>
+        </div>
+      </div>
       <div class="provider" data-group="tts" data-value="openai">
         <label>OpenAI API key <small>Shared with the OpenAI translation key, if you use both.</small>
           <span class="key"><input type="password" name="openaiKey" autocomplete="off" spellcheck="false"><button type="button" data-reveal>Show</button></span>
@@ -166,6 +207,14 @@
         <div class="row">
           <label>Sentences prepared ahead <input type="number" name="prefetch" min="3" max="40" step="1"></label>
           <label>OpenAI voice API address <small>Change it to use a local voice server.</small><input type="text" name="openaiTtsBase" spellcheck="false"></label>
+        </div>
+        <div class="row">
+          <label>Realtime streaming delay (ms) <small>Multiples of 80; 480 by default.</small><input type="number" name="realtimeDelayMs" min="80" max="1200" step="80"></label>
+          <label>Target live dub lag (ms) <small>Approximate; processing can make it longer.</small><input type="number" name="liveDelayMs" min="0" max="30000" step="500"></label>
+        </div>
+        <div class="row">
+          <label>Turn closing grace (ms) <small>Waits for late words after turn.end.</small><input type="number" name="liveCloseDelayMs" min="0" max="10000" step="100"></label>
+          <label>Capture sample rate <small>PCM sample rate sent to Voxtral.</small><input type="number" name="captureSampleRate" min="8000" max="48000" step="1000"></label>
         </div>
         <div class="test">
           <button type="button" class="secondary" id="clear">Clear saved translations and voices</button>

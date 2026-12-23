@@ -1,0 +1,17 @@
+{
+  "name": "opendub",
+  "version": "0.3.0",
+  "private": true,
+  "description": "OpenDub Chrome extension and loopback Voxtral bridge",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node tests/captions.test.js && node tests/scheduler.test.js && node tests/live.test.js && node tests/protocol.test.js && node tests/server.test.js && node tests/realtime.test.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "ws": "^8.18.3"
+  }
+}

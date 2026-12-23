@@ -7,6 +7,8 @@
 
   const C = self.OpenDubCaptions;
   const Scheduler = self.OpenDubScheduler;
+  const Live = self.OpenDubLive;
+  const OffscreenAudio = self.OpenDubOffscreenAudio;
   const DEFAULTS = self.OPENDUB_DEFAULTS;
   const LANGS = self.OPENDUB_LANGS;
   const SVG = 'http://www.w3.org/2000/svg';
@@ -26,8 +28,12 @@
     progress: 1,          // translated share, 0..1
     autoPaused: false,    // we paused the video while the next sentence gets ready
     savedVolume: null,
-    targetLang: DEFAULTS.targetLang
+    targetLang: DEFAULTS.targetLang,
+    audioMode: DEFAULTS.audioMode
   };
+
+  // Experimental tab-audio state. Captions mode never creates this object.
+  let liveState = null;
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const getPlayer = () => document.querySelector('#movie_player') || document.querySelector('.html5-video-player');
@@ -90,6 +96,24 @@
         reject(new Error('OpenDub was updated or reloaded. Reload this page.'));
       }
     });
+
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (!msg || typeof msg.type !== 'string' || !msg.type.startsWith('opendub')) return;
+    handleExtensionMessage(msg)
+      .then((data) => sendResponse({ ok: true, data }))
+      .catch((err) => sendResponse({ ok: false, error: String((err && err.message) || err) }));
+    return true;
+  });
+
+  async function handleExtensionMessage(msg) {
+    if (msg.type === 'opendubToolbar') { onMainClick(); return true; }
+    if (msg.type === 'opendubLiveStart') return startLive(msg.settings);
+    if (msg.type === 'opendubLiveAnchor') { anchorLive(msg.captureStartedAt, msg.sessionId); return true; }
+    if (msg.type === 'opendubLiveStop') { stop(msg.message || 'Dubbing stopped'); return true; }
+    if (msg.type === 'opendubLiveError') { fail(new Error(msg.error || 'Live dubbing failed.')); return true; }
+    if (msg.type === 'opendubRealtimeEvent') { receiveLiveEvent(msg.payload || {}); return true; }
+    return false;
+  }
 
   // ---------- UI on the player ----------
   let ui = null;
@@ -169,16 +193,20 @@
 
     ui = { root, btn, label, status, text, action, bar, fill };
     render();
+    registerPlayer();
   }
 
   function render() {
     if (!ui) return;
     const lang = LANGS[state.targetLang] || state.targetLang;
+    const tabMode = state.audioMode === 'tab';
     ui.root.dataset.phase = state.phase;
-    ui.label.textContent =
-      state.phase === 'idle' ? `Dub in ${lang}` :
-      state.phase === 'preparing' ? 'Preparing… (cancel)' : 'Stop dubbing';
-    ui.btn.title = state.phase === 'idle' ? `Dub this video in ${lang} with OpenDub` : 'Stop OpenDub';
+    ui.label.textContent = tabMode
+      ? (state.phase === 'idle' ? 'Live tab dubbing' : state.phase === 'preparing' ? 'Starting… (cancel)' : 'Stop live dubbing')
+      : (state.phase === 'idle' ? `Dub in ${lang}` : state.phase === 'preparing' ? 'Preparing… (cancel)' : 'Stop dubbing');
+    ui.btn.title = tabMode
+      ? (state.phase === 'idle' ? 'Click the OpenDub toolbar icon to capture this tab' : 'Stop OpenDub tab capture')
+      : (state.phase === 'idle' ? `Dub this video in ${lang} with OpenDub` : 'Stop OpenDub');
     const showBar = state.phase !== 'idle' && state.translating;
     ui.bar.style.display = showBar ? '' : 'none';
     ui.fill.style.width = Math.round(state.progress * 100) + '%';
@@ -203,13 +231,20 @@
   }
 
   function onMainClick() {
+    if (state.audioMode === 'tab') {
+      if (state.phase !== 'idle') bg('stopLive').catch((err) => fail(err));
+      else setStatus('Click the OpenDub icon in Chrome’s toolbar to capture this tab. Use the player gear for settings.', { hideAfter: 10000 });
+      return;
+    }
     if (state.phase !== 'idle') return stop('Dubbing stopped');
     start().catch((err) => fail(err));
   }
 
   function fail(err) {
+    const wasLive = !!liveState;
     stop();
-    const settings = err instanceof SettingsError || /API key|settings/i.test(err.message);
+    if (wasLive) bg('stopLive', { notify: false }).catch(() => {});
+    const settings = err instanceof SettingsError || /API key|settings|server token/i.test(err.message);
     setStatus(err.message, { error: true, settings, hideAfter: 20000 });
   }
 
@@ -219,16 +254,32 @@
     return new URLSearchParams(location.search).get('v');
   }
 
-  chrome.storage.local.get({ targetLang: DEFAULTS.targetLang }, (s) => { state.targetLang = s.targetLang; render(); });
+  function registerPlayer() {
+    if (!ui) return;
+    bg('registerPlayer', { videoId: currentVideoId() }).catch(() => {});
+  }
+
+  chrome.storage.local.get({ targetLang: DEFAULTS.targetLang, audioMode: DEFAULTS.audioMode }, (s) => {
+    state.targetLang = s.targetLang;
+    state.audioMode = s.audioMode;
+    render();
+  });
   chrome.storage.onChanged.addListener((ch) => {
-    if (ch.targetLang) { state.targetLang = ch.targetLang.newValue; render(); }
+    if (ch.targetLang) state.targetLang = ch.targetLang.newValue;
+    if (ch.audioMode) state.audioMode = ch.audioMode.newValue;
+    if (ch.targetLang || ch.audioMode) render();
   });
 
+  let registrationTick = 0;
   setInterval(() => {
     ensureUi();
+    if (ui && registrationTick++ % 5 === 0) registerPlayer();
     // in-app navigation: stop if the video changes
     const id = currentVideoId();
-    if (state.phase !== 'idle' && state.videoId && id && id !== state.videoId) stop('New video: dubbing stopped');
+    if (state.phase !== 'idle' && state.videoId && id && id !== state.videoId) {
+      if (liveState) interruptLive(liveState, 'New video: live dubbing stopped. Restart it from the toolbar icon.');
+      else stop('New video: dubbing stopped');
+    }
   }, 1000);
 
   // captions the player loaded before this script started
@@ -241,8 +292,13 @@
     if (s.translateProvider === 'anthropic' && !s.anthropicKey) missing.push('an Anthropic API key');
     if (s.translateProvider === 'openai' && (!s.openaiKey || !s.openaiModel)) missing.push('an API key and a model for translation');
     if (s.translateProvider === 'gemini' && (!s.geminiKey || !s.geminiModel)) missing.push('a Gemini API key and model');
+    if (s.translateProvider === 'mistral' && (!s.mistralModel || !s.mistralServerToken)) missing.push('the Mistral model and OpenDub server token');
     if (s.ttsProvider === 'openai' && !s.openaiKey) missing.push('an OpenAI API key for the voice');
     if (s.ttsProvider === 'elevenlabs' && (!s.elevenKey || !s.elevenVoiceId)) missing.push('an ElevenLabs API key and voice ID');
+    if (s.ttsProvider === 'voxtral' && (!s.voxtralModel || !s.voxtralVoiceId || !s.mistralServerToken)) missing.push('the Voxtral model, voice ID and OpenDub server token');
+    if (s.audioMode === 'tab' && (s.translateProvider !== 'mistral' || s.ttsProvider !== 'voxtral')) {
+      missing.push('Mistral translation and Voxtral voice for tab-audio mode');
+    }
     if (missing.length) throw new SettingsError('Almost there: add ' + missing.join(' and ') + '.');
     return s;
   }
@@ -355,9 +411,19 @@
   const getDuration = (url) =>
     new Promise((res) => {
       const a = new Audio();
+      let settled = false;
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        a.onloadedmetadata = null;
+        a.onerror = null;
+        res(value);
+      };
+      const timer = setTimeout(() => finish(3), 8000);
       a.preload = 'metadata';
-      a.onloadedmetadata = () => res(isFinite(a.duration) ? a.duration : 3);
-      a.onerror = () => res(3);
+      a.onloadedmetadata = () => finish(isFinite(a.duration) ? a.duration : 3);
+      a.onerror = () => finish(3);
       a.src = url;
     });
 
@@ -366,14 +432,16 @@
     try {
       const voice = settings.ttsProvider === 'openai'
         ? `${settings.openaiTtsBase}:${settings.openaiTtsModel}:${settings.openaiVoice}:${hash(settings.ttsInstructions || '')}`
-        : `${settings.elevenModel}:${settings.elevenVoiceId}`;
+        : settings.ttsProvider === 'voxtral'
+          ? `${settings.voxtralModel}:${settings.voxtralVoiceId}:${settings.targetLang}`
+          : `${settings.elevenModel}:${settings.elevenVoiceId}`;
       const cacheKey = `au|${settings.ttsProvider}|${voice}|${hash(seg.tr)}|${seg.tr.length}`;
       const r = await bg('tts', { settings, text: seg.tr, cacheKey });
       if (!alive()) return;
       const url = URL.createObjectURL(b64ToBlob(r.b64, r.mime));
       const duration = await getDuration(url);
       if (!alive()) { URL.revokeObjectURL(url); return; }
-      state.clips.set(seg.id, { url, duration });
+      state.clips.set(seg.id, { url, duration, b64: r.b64, mime: r.mime });
       state.ttsFailStreak = 0;
     } catch (err) {
       if (!alive()) return;
@@ -464,8 +532,13 @@
     const videoId = info.videoId || currentVideoId();
     state.videoId = videoId;
 
-    const model = { anthropic: settings.anthropicModel, openai: settings.openaiModel, gemini: settings.geminiModel }[settings.translateProvider];
-    const cacheKey = `tr|v2|${videoId}|${settings.targetLang}|${settings.translateProvider}|${model}|${hash(settings.glossary)}`;
+    const model = {
+      anthropic: settings.anthropicModel,
+      openai: settings.openaiModel,
+      gemini: settings.geminiModel,
+      mistral: settings.mistralModel
+    }[settings.translateProvider];
+    const cacheKey = `tr|v3|${videoId}|${settings.targetLang}|${settings.translateProvider}|${model}|${hash(settings.glossary)}`;
     let segments = await bg('cacheGet', { key: cacheKey });
     let needTranslation = false;
 
@@ -503,16 +576,252 @@
     mainLoop(settings, alive);
   }
 
+  // ---------- Experimental tab-audio pipeline ----------
+  async function startLive(receivedSettings) {
+    if (state.phase !== 'idle' || liveState) stop('');
+    const stored = await loadSettings();
+    const settings = Object.assign({}, stored, receivedSettings || {});
+    if (settings.audioMode !== 'tab') throw new SettingsError('Select Tab audio (experimental) in the OpenDub settings first.');
+    if (!settings.mistralServerToken) throw new SettingsError('Add the OpenDub server token in the settings.');
+    if (settings.translateProvider !== 'mistral' || settings.ttsProvider !== 'voxtral') {
+      throw new SettingsError('Tab-audio mode needs Mistral translation and Voxtral voice.');
+    }
+    const video = document.querySelector('#movie_player video, .html5-video-player video') || document.querySelector('video');
+    if (!video) throw new Error('No video found on this page.');
+    if (video.paused || video.seeking || video.readyState < 2) {
+      throw new Error('Start playing the video, then click the OpenDub toolbar icon again.');
+    }
+    if (typeof OffscreenAudio !== 'function' || !Live) throw new Error('The live audio modules did not load. Reload the extension.');
+
+    const my = ++state.session;
+    state.phase = 'preparing';
+    state.video = video;
+    state.videoId = currentVideoId();
+    state.segments = [];
+    state.clips.clear();
+    state.pending.clear();
+    state.failed.clear();
+    state.translating = false;
+    state.progress = 1;
+    state.audioMode = 'tab';
+
+    const live = {
+      settings,
+      video,
+      buffer: new Live.LiveTurnBuffer({
+        closeDelayMs: Number.isFinite(Number(settings.liveCloseDelayMs)) ? Number(settings.liveCloseDelayMs) : 900
+      }),
+      anchor: null,
+      sessionId: null,
+      pendingEvents: [],
+      nextId: 0,
+      context: [],
+      chain: Promise.resolve(),
+      timer: null,
+      handlers: null,
+      closed: false,
+      interrupting: false,
+      lastVideoTime: video.currentTime,
+      alive: null
+    };
+    live.alive = () => state.session === my && !live.closed && liveState === live;
+    liveState = live;
+
+    state.scheduler = new Scheduler({
+      video,
+      segments: state.segments,
+      getClip: (id) => state.clips.get(id) || null,
+      maxSpeedup: Number(settings.maxSpeedup) || 1.3,
+      lateSkip: Math.max(4, (Number.isFinite(Number(settings.liveDelayMs)) ? Number(settings.liveDelayMs) : 4000) / 1000 + 2),
+      isBlocked: adShowing,
+      createAudio: (url, clip) => new OffscreenAudio(clip, bg),
+      onEvent: (kind, info) => {
+        if (kind === 'error' && live.alive()) console.warn('OpenDub live audio:', info);
+      }
+    });
+    state.scheduler.start();
+
+    live.handlers = {
+      seeking: () => interruptLive(live, 'Live dubbing stopped after a seek. Restart it from the toolbar icon.'),
+      ratechange: () => interruptLive(live, 'Live dubbing stopped after a playback-rate change. Restart it from the toolbar icon.'),
+      pause: () => interruptLive(live, 'Live dubbing stopped when the video paused. Restart it from the toolbar icon.')
+    };
+    for (const [event, handler] of Object.entries(live.handlers)) video.addEventListener(event, handler);
+
+    live.timer = setInterval(() => {
+      if (!live.alive()) { clearInterval(live.timer); return; }
+      if (adShowing()) {
+        interruptLive(live, 'Live dubbing stopped during an ad. Restart it when the video resumes.');
+        return;
+      }
+      const videoTime = live.video.currentTime;
+      if (live.video.paused || Math.abs(videoTime - live.lastVideoTime) > 3) {
+        interruptLive(live, 'Live dubbing stopped after a timeline jump. Restart it from the toolbar icon.');
+        return;
+      }
+      live.lastVideoTime = videoTime;
+      for (const turn of live.buffer.push({ type: 'tick' }, Date.now())) enqueueLiveTurn(turn, live);
+    }, 200);
+
+    state.phase = 'on';
+    render();
+    setStatus('Starting the Voxtral realtime session…');
+    return true;
+  }
+
+  function anchorLive(captureStartedAt, sessionId) {
+    const live = liveState;
+    if (!live || !live.alive()) return;
+    if (typeof sessionId !== 'string' || !sessionId) {
+      fail(new Error('The capture session could not be identified. Restart live dubbing.'));
+      return;
+    }
+    live.sessionId = sessionId;
+    const startedAt = Number(captureStartedAt) || Date.now();
+    const rate = live.video.playbackRate || 1;
+    const elapsed = Math.max(0, (Date.now() - startedAt) / 1000);
+    live.anchor = {
+      audioTime: 0,
+      videoTime: live.video.currentTime - elapsed * rate,
+      rate
+    };
+    const pending = live.pendingEvents.splice(0);
+    for (const item of pending) receiveLiveEvent(item, live);
+  }
+
+  function receiveLiveEvent(payload, expectedLive) {
+    const live = expectedLive || liveState;
+    if (!live || !live.alive() || !payload || !payload.event) return;
+    // Events already queued before the anchor must be checked too: a previous
+    // capture can finish after a new session has started on the same tab.
+    if (live.anchor && payload.sessionId !== live.sessionId) return;
+    if (!live.anchor) {
+      live.pendingEvents.push(payload);
+      if (live.pendingEvents.length > 500) live.pendingEvents.shift();
+      return;
+    }
+    const event = payload.event;
+    if (event.type === 'error') {
+      fail(new Error((event.error && event.error.message) || 'The Voxtral realtime session failed.'));
+      return;
+    }
+    if (event.type === 'closed' || event.type === 'capture_ended') {
+      fail(new Error('The audio capture closed unexpectedly. Restart live dubbing from the toolbar icon.'));
+      return;
+    }
+    if (event.type === 'ready' || String(event.type || '').startsWith('session.')) return;
+    const completed = live.buffer.push(event, Number(payload.receivedAt) || Date.now());
+    for (const turn of completed) enqueueLiveTurn(turn, live);
+  }
+
+  function enqueueLiveTurn(turn, live) {
+    if (!live || !live.alive() || !turn.text) return;
+    live.chain = live.chain
+      .then(() => processLiveTurn(turn, live))
+      .catch((err) => { if (live.alive()) fail(err); });
+  }
+
+  async function processLiveTurn(turn, live) {
+    if (!live.alive()) return;
+    const settings = live.settings;
+    const video = live.video;
+    const result = await bg('translate', {
+      settings,
+      items: [{ id: turn.id, text: turn.text }],
+      context: live.context
+    });
+    if (!live.alive()) return;
+    const translated = result[turn.id] || result[String(turn.id)] || turn.text;
+    live.context.push(turn.text);
+    live.context = live.context.slice(-4);
+    const chunks = Live.chunkLiveText(translated, 40);
+    if (!chunks.length) return;
+
+    const mapped = Live.mapTurnToVideo(turn, live.anchor, {
+      delayMs: Number.isFinite(Number(settings.liveDelayMs)) ? Number(settings.liveDelayMs) : 4000,
+      currentVideoTime: video.currentTime
+    });
+    const share = Math.max(0.8, (mapped.end - mapped.start) / chunks.length);
+    let cursor = Math.max(mapped.start, video.currentTime + 0.2);
+
+    for (const text of chunks) {
+      if (!live.alive()) return;
+      const clip = await synthesizeLiveClip(live, text);
+      if (!live.alive()) return;
+      cursor = Math.max(cursor, video.currentTime + 0.15);
+      const id = live.nextId++;
+      const slotEnd = cursor + Math.max(share, clip.duration / (Number(settings.maxSpeedup) || 1.3), 0.8);
+      const segment = { id, start: cursor, slotEnd, text, tr: text };
+      // Append only when audio is ready: the scheduler never waits on an unmaterialized live segment.
+      state.segments.push(segment);
+      state.clips.set(id, clip);
+      cursor = slotEnd + 0.08;
+      setStatus('Live dubbing on · approximate synchronization', { hideAfter: 2500 });
+    }
+    cleanupLiveClips(live);
+  }
+
+  async function synthesizeLiveClip(live, text) {
+    const s = live.settings;
+    const voice = `${s.voxtralModel}:${s.voxtralVoiceId}:${s.targetLang}`;
+    const cacheKey = `au|voxtral|${voice}|${hash(text)}|${text.length}`;
+    const result = await bg('tts', { settings: s, text, cacheKey });
+    if (!live.alive()) return null;
+    const url = URL.createObjectURL(b64ToBlob(result.b64, result.mime));
+    const duration = await getDuration(url);
+    URL.revokeObjectURL(url); // offscreen playback uses b64, not this page-origin blob URL
+    if (!live.alive()) return null;
+    return { url: '', duration, b64: result.b64, mime: result.mime };
+  }
+
+  function cleanupLiveClips(live) {
+    if (!live.alive()) return;
+    const horizon = live.video.currentTime - 20;
+    for (const segment of state.segments) {
+      if (segment.slotEnd >= horizon) continue;
+      const clip = state.clips.get(segment.id);
+      if (!clip) continue;
+      if (clip.url) URL.revokeObjectURL(clip.url);
+      state.clips.delete(segment.id);
+    }
+  }
+
+  function interruptLive(live, reason) {
+    if (!live || !live.alive() || live.interrupting) return;
+    live.interrupting = true;
+    stop('');
+    bg('stopLive', { notify: false, message: reason }).catch(() => {});
+    setStatus(reason, { error: true, hideAfter: 12000 });
+  }
+
+  function cleanupLive() {
+    const live = liveState;
+    if (!live) return;
+    live.closed = true;
+    clearInterval(live.timer);
+    if (live.video && live.handlers) {
+      for (const [event, handler] of Object.entries(live.handlers)) {
+        live.video.removeEventListener(event, handler);
+      }
+    }
+    live.pendingEvents = [];
+    liveState = null;
+  }
+
   function restoreVolume() {
     if (!state.savedVolume) return;
     hook('setVolume', { volume: state.savedVolume.volume, mute: state.savedVolume.muted }).catch(() => {});
     state.savedVolume = null;
   }
   // The player remembers its volume across pages: never leave it turned down.
-  window.addEventListener('pagehide', restoreVolume);
+  window.addEventListener('pagehide', () => {
+    restoreVolume();
+    if (liveState) bg('stopLive', { notify: false, message: 'Page closed' }).catch(() => {});
+  });
 
   function stop(msg) {
     state.session++;
+    cleanupLive();
     state.phase = 'idle';
     if (state.scheduler) state.scheduler.stop();
     state.scheduler = null;

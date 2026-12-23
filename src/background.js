@@ -1,28 +1,215 @@
-// Service worker: API calls (translation and voice) with the user's own key, plus a local cache.
+// Service worker: provider APIs, the loopback Mistral bridge, tab capture and a local cache.
 importScripts('defaults.js');
 
-chrome.action.onClicked.addListener(() => chrome.runtime.openOptionsPage());
+const LIVE_TAB_KEY = 'opendubLiveTabId';
+const players = new Map();
+let liveStarting = false;
 
-// First install: open the settings page so the user can paste a key right away.
-chrome.runtime.onInstalled.addListener((d) => { if (d.reason === 'install') chrome.runtime.openOptionsPage(); });
-
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  handle(msg)
-    .then((data) => sendResponse({ ok: true, data }))
-    .catch((err) => sendResponse({ ok: false, error: String((err && err.message) || err) }));
-  return true; // async response
+// The toolbar action is the explicit user gesture required by tabCapture.
+// In captions mode it toggles the player button; in tab mode it starts/stops capture.
+chrome.action.onClicked.addListener((tab) => {
+  onAction(tab).catch((err) => notifyLiveError(tab && tab.id, err));
 });
 
-async function handle({ type, payload }) {
+chrome.runtime.onInstalled.addListener((d) => { if (d.reason === 'install') chrome.runtime.openOptionsPage(); });
+chrome.tabs.onRemoved.addListener((tabId) => {
+  players.delete(tabId);
+  stopLive(tabId, 'Tab closed', false).catch(() => {});
+});
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  handle(msg, sender)
+    .then((data) => sendResponse({ ok: true, data }))
+    .catch((err) => sendResponse({ ok: false, error: String((err && err.message) || err) }));
+  return true;
+});
+
+async function handle({ type, payload }, sender) {
   switch (type) {
     case 'translate': return translate(payload);
     case 'tts': return tts(payload);
+    case 'serverHealth': return serverHealth(payload.settings);
     case 'cacheGet': return idbGet('kv', payload.key);
     case 'cacheSet': return idbSet('kv', payload.key, payload.value);
     case 'clearCache': await idbClear('kv'); await idbClear('audio'); return true;
     case 'openOptions': chrome.runtime.openOptionsPage(); return true;
+    case 'registerPlayer': return registerPlayer(payload, sender);
+    case 'stopLive': return stopLive(
+      sender.tab && sender.tab.id,
+      payload && payload.message != null ? payload.message : 'Dubbing stopped',
+      !payload || payload.notify !== false
+    );
+    case 'offscreenAudioCommand': return offscreenAudioCommand(payload, sender);
+    case 'offscreenRealtimeEvent': return forwardLiveEvent(sender, 'opendubRealtimeEvent', payload);
+    case 'offscreenAudioEvent': return forwardLiveEvent(sender, 'opendubOffscreenAudioEvent', payload);
     default: throw new Error('Unknown message: ' + type);
   }
+}
+
+async function onAction(tab) {
+  if (!tab || tab.id == null) return;
+  const settings = await chrome.storage.local.get(self.OPENDUB_DEFAULTS);
+  const activeSession = await getLiveSession();
+  if (activeSession && activeSession.tabId === tab.id) {
+    await stopLive(tab.id, 'Dubbing stopped');
+    return;
+  }
+  if (settings.audioMode !== 'tab') {
+    const player = registeredPlayer(tab.id);
+    if (!player) { chrome.runtime.openOptionsPage(); return; }
+    try {
+      await sendTabMessage(tab.id, { type: 'opendubToolbar' }, player.frameId);
+    } catch (_) {
+      chrome.runtime.openOptionsPage();
+    }
+    return;
+  }
+  if (activeSession) throw new Error('OpenDub is already capturing another tab. Stop that session first.');
+  if (liveStarting) throw new Error('OpenDub is already starting on another tab.');
+  liveStarting = true;
+  try {
+    const player = registeredPlayer(tab.id);
+    if (!player) throw new Error('OpenDub does not detect a YouTube player on this tab. Reload the page and try again.');
+    validateLocalSettings(settings);
+    await ensureOffscreen();
+    // Get the single-use stream ID late, while the toolbar click is still the active gesture.
+    const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id });
+    await chrome.storage.session.set({
+      [LIVE_TAB_KEY]: { tabId: tab.id, frameId: player.frameId }
+    });
+    await setLiveBadge(true);
+    await sendTabMessage(tab.id, { type: 'opendubLiveStart', settings }, player.frameId);
+    const ready = await sendOffscreen({ command: 'start', streamId, settings });
+    await sendTabMessage(tab.id, {
+      type: 'opendubLiveAnchor',
+      captureStartedAt: ready.captureStartedAt,
+      sessionId: ready.sessionId
+    }, player.frameId);
+  } catch (err) {
+    await stopLive(tab.id, '');
+    await closeOffscreenIfIdle();
+    throw err;
+  } finally {
+    liveStarting = false;
+  }
+}
+
+async function sendTabMessage(tabId, message, frameId) {
+  const options = Number.isInteger(frameId) ? { frameId } : undefined;
+  const res = await chrome.tabs.sendMessage(tabId, message, options);
+  if (res && res.ok === false) throw new Error(res.error || 'The OpenDub player script rejected the command.');
+  return res && res.data;
+}
+
+async function notifyLiveError(tabId, err) {
+  if (tabId == null) return;
+  const session = await getLiveSession();
+  const player = session && session.tabId === tabId ? session : registeredPlayer(tabId);
+  try {
+    await sendTabMessage(tabId, {
+      type: 'opendubLiveError',
+      error: String((err && err.message) || err)
+    }, player && player.frameId);
+  } catch (_) {}
+}
+
+function registeredPlayer(tabId) {
+  const player = players.get(tabId);
+  if (!player || Date.now() - player.at > 15000) return null;
+  return player;
+}
+
+async function registerPlayer(payload, sender) {
+  if (!sender.tab || sender.tab.id == null || !Number.isInteger(sender.frameId)) return false;
+  const tabId = sender.tab.id;
+  const live = await getLiveSession();
+  if (live && live.tabId === tabId && live.frameId !== sender.frameId) return false;
+  players.set(tabId, {
+    frameId: sender.frameId,
+    videoId: payload && payload.videoId,
+    at: Date.now()
+  });
+  return true;
+}
+
+async function getLiveSession() {
+  const value = await chrome.storage.session.get(LIVE_TAB_KEY);
+  const session = value[LIVE_TAB_KEY];
+  if (session == null) return null;
+  if (typeof session === 'number') return { tabId: session, frameId: null };
+  return { tabId: session.tabId, frameId: Number.isInteger(session.frameId) ? session.frameId : null };
+}
+
+async function getLiveTab() {
+  const session = await getLiveSession();
+  return session ? session.tabId : null;
+}
+
+async function stopLive(tabId, message, notify) {
+  const session = await getLiveSession();
+  if (!session || (tabId != null && session.tabId !== tabId)) return false;
+  if (notify !== false) {
+    try { await sendTabMessage(session.tabId, { type: 'opendubLiveStop', message }, session.frameId); } catch (_) {}
+  }
+  try { await sendOffscreen({ command: 'stop' }); } catch (_) {}
+  await chrome.storage.session.remove(LIVE_TAB_KEY);
+  await setLiveBadge(false);
+  await closeOffscreenIfIdle();
+  return true;
+}
+
+async function setLiveBadge(on) {
+  if (on) {
+    await chrome.action.setBadgeBackgroundColor({ color: '#c62828' });
+    await chrome.action.setBadgeText({ text: 'LIVE' });
+  } else await chrome.action.setBadgeText({ text: '' });
+}
+
+async function ensureOffscreen() {
+  if (await chrome.offscreen.hasDocument()) return;
+  await chrome.offscreen.createDocument({
+    url: chrome.runtime.getURL('offscreen.html'),
+    reasons: [chrome.offscreen.Reason.USER_MEDIA, chrome.offscreen.Reason.AUDIO_PLAYBACK],
+    justification: 'Capture the active tab at the user’s request and play dubbed audio outside the captured tab.'
+  });
+}
+
+async function closeOffscreenIfIdle() {
+  if ((await getLiveTab()) == null && (await chrome.offscreen.hasDocument())) {
+    await chrome.offscreen.closeDocument();
+  }
+}
+
+function sendOffscreen(payload) {
+  return new Promise((resolve, reject) => {
+    chrome.runtime.sendMessage({ target: 'offscreen', type: 'opendubOffscreenCommand', payload }, (res) => {
+      const err = chrome.runtime.lastError;
+      if (err) return reject(new Error(err.message));
+      if (!res || !res.ok) return reject(new Error((res && res.error) || 'The offscreen document did not respond.'));
+      resolve(res.data || {});
+    });
+  });
+}
+
+function isOffscreenSender(sender) {
+  return sender.id === chrome.runtime.id && String(sender.url || '').startsWith(chrome.runtime.getURL('offscreen.html'));
+}
+
+async function forwardLiveEvent(sender, type, payload) {
+  if (!isOffscreenSender(sender)) throw new Error('Unexpected event sender.');
+  const session = await getLiveSession();
+  if (!session) return false;
+  await sendTabMessage(session.tabId, { type, payload }, session.frameId);
+  return true;
+}
+
+async function offscreenAudioCommand(payload, sender) {
+  const session = await getLiveSession();
+  if (!session || !sender.tab || sender.tab.id !== session.tabId ||
+      (session.frameId != null && sender.frameId !== session.frameId)) {
+    throw new Error('No active OpenDub capture owns this audio command.');
+  }
+  return sendOffscreen({ command: 'audio', audio: payload });
 }
 
 // ---------- IndexedDB cache ----------
@@ -80,7 +267,11 @@ function httpError(label, status, body) {
   } catch (_) {}
   msg = String(msg).replace(/\s+/g, ' ').slice(0, 200);
   let text;
-  if (status === 401 || status === 403) text = `${label}: API key refused (HTTP ${status}). Check the key in the settings.`;
+  if (status === 401 || status === 403) {
+    text = label === 'OpenDub local server'
+      ? `${label}: token refused (HTTP ${status}). Check the OpenDub server token in the settings.`
+      : `${label}: API key refused (HTTP ${status}). Check the key in the settings.`;
+  }
   else if (status === 404) text = `${label}: not found (HTTP 404). Check the model name, the voice ID or the URL.`;
   else if (status === 429) text = `${label}: rate limit or quota reached (HTTP 429). ${msg}`;
   else text = `${label}: HTTP ${status}. ${msg}`;
@@ -97,15 +288,55 @@ async function fetchRetry(label, url, opts, tries = 3) {
       res = await fetch(url, opts);
     } catch (_) {
       last = new Error(`${label}: network error, could not reach ${new URL(url).host}.`);
-      await sleep(800 * 2 ** i);
+      if (i < tries - 1) await sleep(800 * 2 ** i);
       continue;
     }
     if (res.ok) return res;
     last = httpError(label, res.status, await res.text().catch(() => ''));
-    if (res.status === 429 || res.status >= 500) { await sleep(1000 * 2 ** i); continue; }
+    if (res.status === 429 || res.status >= 500) {
+      if (i < tries - 1) await sleep(1000 * 2 ** i);
+      continue;
+    }
     throw last;
   }
   throw last;
+}
+
+// ---------- Loopback Mistral server ----------
+function localServerBase(settings) {
+  const raw = String((settings && settings.mistralServerUrl) || 'http://127.0.0.1:8787');
+  let url;
+  try { url = new URL(raw); } catch (_) { throw new Error('The OpenDub server URL is invalid.'); }
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(host)) {
+    throw new Error('The OpenDub server must use HTTP on loopback (127.0.0.1 or localhost).');
+  }
+  return url.origin.replace(/\/+$/, '');
+}
+
+function validateLocalSettings(s) {
+  localServerBase(s);
+  if (!s.mistralServerToken) throw new Error('Add the OpenDub server token in the extension settings.');
+  if (s.translateProvider !== 'mistral' || s.ttsProvider !== 'voxtral') {
+    throw new Error('Tab-audio mode requires Mistral translation and the Voxtral voice, both through the local server.');
+  }
+}
+
+async function serverFetch(settings, path, body, tries) {
+  const base = localServerBase(settings);
+  const token = String((settings && settings.mistralServerToken) || '');
+  if (!token) throw new Error('Add the OpenDub server token in the extension settings.');
+  const opts = {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }
+  };
+  if (body !== undefined) opts.body = JSON.stringify(body);
+  const res = await fetchRetry('OpenDub local server', base + path, opts, tries || 1);
+  return res.json();
+}
+
+function serverHealth(settings) {
+  return serverFetch(settings, '/health', undefined, 1);
 }
 
 // ---------- Translation ----------
@@ -138,6 +369,17 @@ function parseJsonLoose(raw) {
 async function translate({ settings: s, items, context }) {
   const lang = (self.OPENDUB_LANGS || {})[s.targetLang] || s.targetLang;
   const glossary = String(s.glossary || '').split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
+  if (s.translateProvider === 'mistral') {
+    const result = await serverFetch(s, '/api/translate', {
+      items,
+      context: context || [],
+      glossary,
+      model: s.mistralModel,
+      sourceLang: s.sourceLang,
+      targetLang: s.targetLang
+    });
+    return result.translations || {};
+  }
   const system = systemPrompt(lang, glossary);
   const user = JSON.stringify({ previous_context: context || [], segments: items });
 
@@ -228,7 +470,15 @@ async function tts({ settings: s, text, cacheKey }) {
     if (hit) return hit;
   }
   let res;
-  if (s.ttsProvider === 'openai') {
+  let direct = null;
+  if (s.ttsProvider === 'voxtral') {
+    direct = await serverFetch(s, '/api/tts', {
+      text,
+      model: s.voxtralModel,
+      voiceId: s.voxtralVoiceId,
+      language: s.targetLang
+    });
+  } else if (s.ttsProvider === 'openai') {
     const body = { model: s.openaiTtsModel, voice: s.openaiVoice, input: text, response_format: 'mp3' };
     if (/gpt-4o/.test(s.openaiTtsModel) && s.ttsInstructions) body.instructions = s.ttsInstructions;
     const base = (s.openaiTtsBase || 'https://api.openai.com/v1').replace(/\/+$/, '');
@@ -247,7 +497,8 @@ async function tts({ settings: s, text, cacheKey }) {
   } else {
     throw new Error('Unknown voice provider');
   }
-  const out = { b64: abToB64(await res.arrayBuffer()), mime: 'audio/mpeg' };
+  const out = direct || { b64: abToB64(await res.arrayBuffer()), mime: 'audio/mpeg' };
+  if (!out.b64 || !out.mime) throw new Error('The voice provider returned no audio data.');
   if (cacheKey) idbSet('audio', cacheKey, out).catch(() => {});
   return out;
 }

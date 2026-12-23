@@ -14,11 +14,13 @@
      * @param {number} [o.lateSkip=2]  max lateness in seconds before a sentence is dropped
      * @param {() => boolean} [o.isBlocked]  true while dubbing must stay silent (e.g. during an ad)
      * @param {(kind:string, info:any) => void} [o.onEvent]
+     * @param {(url:string, clip:object) => object} [o.createAudio] custom output, e.g. an offscreen document
      */
     constructor(o) {
       this.video = o.video;
       this.segments = o.segments;
       this.getClip = o.getClip;
+      this.createAudio = o.createAudio || ((url) => new Audio(url));
       this.maxSpeedup = o.maxSpeedup || 1.3;
       this.lateSkip = o.lateSkip || 2;
       this.onEvent = o.onEvent || (() => {});
@@ -101,7 +103,7 @@
       // video time left before the next sentence
       const avail = Math.max(seg.slotEnd - this.video.currentTime, 0.3);
       const rel = Math.min(Math.max(clip.duration / avail, 1), this.maxSpeedup);
-      const audio = new Audio(clip.url);
+      const audio = this.createAudio(clip.url, clip);
       audio.preservesPitch = true;
       audio.playbackRate = base * rel;
       this.current = { seg, clip, audio, rel };
