@@ -89,7 +89,7 @@
         chrome.runtime.sendMessage({ type, payload }, (res) => {
           const err = chrome.runtime.lastError;
           if (err) return reject(new Error(err.message));
-          if (!res) return reject(new Error('No response from the extension. Reload the page.'));
+          if (!res) return reject(new Error('No response from the extension. Reload this page.'));
           if (res.ok) resolve(res.data); else reject(new Error(res.error));
         });
       } catch (_) {
@@ -180,7 +180,6 @@
 
     row.append(btn, gear);
     root.append(row, status);
-    player.appendChild(root);
 
     // keep clicks and keys away from the player underneath
     for (const ev of ['mousedown', 'mouseup', 'click', 'dblclick', 'keydown', 'keyup']) {
@@ -254,9 +253,15 @@
     return new URLSearchParams(location.search).get('v');
   }
 
+  // Heartbeat to the service worker. `playing` lets the background script pick
+  // the frame the viewer is watching when several embeds share one tab.
   function registerPlayer() {
     if (!ui) return;
-    bg('registerPlayer', { videoId: currentVideoId() }).catch(() => {});
+    const video = document.querySelector('#movie_player video, .html5-video-player video') || document.querySelector('video');
+    bg('registerPlayer', {
+      videoId: currentVideoId(),
+      playing: !!(video && !video.paused && !video.seeking)
+    }).catch(() => {});
   }
 
   chrome.storage.local.get({ targetLang: DEFAULTS.targetLang, audioMode: DEFAULTS.audioMode }, (s) => {

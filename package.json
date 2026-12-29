@@ -6,7 +6,7 @@
   "type": "commonjs",
   "scripts": {
     "start": "node server/index.js",
-    "test": "node tests/captions.test.js && node tests/scheduler.test.js && node tests/live.test.js && node tests/protocol.test.js && node tests/server.test.js && node tests/realtime.test.js"
+    "test": "node tests/captions.test.js && node tests/scheduler.test.js && node tests/live.test.js && node tests/protocol.test.js && node tests/server.test.js && node tests/realtime.test.js && node tests/players.test.js"
   },
   "engines": {
     "node": ">=22"

@@ -1,8 +1,8 @@
 // Service worker: provider APIs, the loopback Mistral bridge, tab capture and a local cache.
-importScripts('defaults.js');
+importScripts('defaults.js', 'players.js');
 
 const LIVE_TAB_KEY = 'opendubLiveTabId';
-const players = new Map();
+const playerRegistry = self.OpenDubPlayers.createPlayerRegistry();
 let liveStarting = false;
 
 // The toolbar action is the explicit user gesture required by tabCapture.
@@ -13,7 +13,7 @@ chrome.action.onClicked.addListener((tab) => {
 
 chrome.runtime.onInstalled.addListener((d) => { if (d.reason === 'install') chrome.runtime.openOptionsPage(); });
 chrome.tabs.onRemoved.addListener((tabId) => {
-  players.delete(tabId);
+  playerRegistry.clearTab(tabId);
   stopLive(tabId, 'Tab closed', false).catch(() => {});
 });
 
@@ -113,10 +113,10 @@ async function notifyLiveError(tabId, err) {
   } catch (_) {}
 }
 
+// Every registered frame of the tab is kept; the playing one is preferred
+// when several YouTube embeds share a tab (e.g. a Udacity lesson page).
 function registeredPlayer(tabId) {
-  const player = players.get(tabId);
-  if (!player || Date.now() - player.at > 15000) return null;
-  return player;
+  return playerRegistry.select(tabId);
 }
 
 async function registerPlayer(payload, sender) {
@@ -124,12 +124,10 @@ async function registerPlayer(payload, sender) {
   const tabId = sender.tab.id;
   const live = await getLiveSession();
   if (live && live.tabId === tabId && live.frameId !== sender.frameId) return false;
-  players.set(tabId, {
-    frameId: sender.frameId,
+  return playerRegistry.register(tabId, sender.frameId, {
     videoId: payload && payload.videoId,
-    at: Date.now()
+    playing: !!(payload && payload.playing)
   });
-  return true;
 }
 
 async function getLiveSession() {
