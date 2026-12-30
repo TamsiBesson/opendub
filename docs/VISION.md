@@ -41,7 +41,7 @@ The current player integration is YouTube-specific (`/api/timedtext`, `#movie_pl
 
 Reuse translation, TTS, the loopback protocol and scheduling logic rather than copying the YouTube hook.
 
-**Udacity uses YouTube players according to Tamsi.** For genuine YouTube iframes, reuse and validate the existing integration instead of writing a native Udacity adapter. Real-world injection, caption capture, UI placement and active-frame selection remain unverified, especially when several embeds share one tab. The draft currently stores one registered frame per tab. See [the Udacity brief](UDACITY.md) for the validation plan and boundaries.
+**Udacity uses YouTube players according to Tamsi.** For genuine YouTube iframes, reuse and validate the existing integration instead of writing a native Udacity adapter. Real-world injection, caption capture, UI placement and active-frame selection remain unverified, especially when several embeds share one tab. The background script keeps every registered frame per tab and prefers the playing one; this selection is simulated-tested only. See [the Udacity brief](UDACITY.md) for the validation plan and boundaries.
 
 ## Daily evolution rules
 
