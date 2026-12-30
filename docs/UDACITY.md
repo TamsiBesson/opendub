@@ -23,7 +23,7 @@ These are useful implementation paths, not evidence that Udacity already works e
 3. Confirm that the OpenDub UI appears in the intended iframe and that toolbar commands reach that same `frameId`.
 4. Test the timed-caption path first, with explicit small API calls. Then test pause, seek, rate changes and navigation.
 5. Only afterwards test experimental tab audio. `tabCapture` captures the whole Udacity tab, including other audible page content, and synchronization remains approximate.
-6. Test pages with several simultaneous embeds. The background script now keeps every registered frame and prefers the playing one (heartbeat every ~5 s), but this selection is only simulated-tested so far: real multi-frame behavior on Udacity, autoplaying embeds and heartbeat staleness still need Chrome validation.
+6. Test pages with several simultaneous embeds. The background script keeps every registered frame and prefers the playing one: each frame sends a heartbeat every ~5 s plus an immediate update on its video's `play`/`pause`/`ended` events (event-driven selection, simulated-tested only). Real multi-frame behavior on Udacity, autoplaying embeds and heartbeat staleness still need Chrome validation.
 
 ## Public Udacity documentation
 

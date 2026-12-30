@@ -258,10 +258,29 @@
   function registerPlayer() {
     if (!ui) return;
     const video = document.querySelector('#movie_player video, .html5-video-player video') || document.querySelector('video');
+    watchPlayingEvents(video);
     bg('registerPlayer', {
       videoId: currentVideoId(),
       playing: !!(video && !video.paused && !video.seeking)
     }).catch(() => {});
+  }
+
+  // Event-driven heartbeat: when this frame's video starts or stops playing,
+  // tell the service worker right away instead of waiting for the ~5 s tick,
+  // so the active-frame selection follows the viewer without a fixed lag.
+  const watchedVideos = new WeakSet();
+  let lastEventPing = 0;
+  function watchPlayingEvents(video) {
+    if (!video || watchedVideos.has(video)) return;
+    watchedVideos.add(video);
+    for (const ev of ['play', 'pause', 'ended']) {
+      video.addEventListener(ev, () => {
+        const now = Date.now();
+        if (now - lastEventPing < 300) return; // avoid bursts on seek/pause+play
+        lastEventPing = now;
+        registerPlayer();
+      });
+    }
   }
 
   chrome.storage.local.get({ targetLang: DEFAULTS.targetLang, audioMode: DEFAULTS.audioMode }, (s) => {
