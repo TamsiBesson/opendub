@@ -91,6 +91,28 @@ const { createPlayerRegistry, STALE_MS } = require('../src/players.js');
   assert.equal(r.register(7, 1.5, {}, 1000), false);
   assert.equal(r.select(42, 1000), null);
   assert.deepEqual(r.frames(42, 1000), []);
+  assert.deepEqual(r.ranked(42, 1000), []);
+}
+
+// 11. ranked() orders frames by preference: playing first, then recency.
+{
+  const r = createPlayerRegistry();
+  r.register(7, 0, { videoId: 'a' }, 5000);                 // newest but paused
+  r.register(7, 12, { videoId: 'b', playing: true }, 1000); // playing wins
+  r.register(7, 30, { videoId: 'c' }, 2000);                // paused, older heartbeat
+  assert.deepEqual(r.ranked(7, 6000).map((f) => f.frameId), [12, 0, 30]);
+  assert.equal(r.ranked(7, 6000)[0].frameId, r.select(7, 6000).frameId,
+    'ranked()[0] agrees with select() when a playing frame exists');
+}
+
+// 12. ranked() prunes stale frames exactly like frames() and select().
+{
+  const r = createPlayerRegistry();
+  r.register(7, 0, { playing: true }, 1000);
+  r.register(7, 12, {}, 1000 + STALE_MS);
+  const ranked = r.ranked(7, 1000 + STALE_MS + 1);
+  assert.deepEqual(ranked.map((f) => f.frameId), [12]);
+  assert.equal(ranked.length, 1, 'only the fresh frame remains ranked');
 }
 
 console.log('players registry tests: OK');
