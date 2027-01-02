@@ -55,13 +55,20 @@ async function onAction(tab) {
     return;
   }
   if (settings.audioMode !== 'tab') {
-    const player = registeredPlayer(tab.id);
-    if (!player) { chrome.runtime.openOptionsPage(); return; }
-    try {
-      await sendTabMessage(tab.id, { type: 'opendubToolbar' }, player.frameId);
-    } catch (_) {
-      chrome.runtime.openOptionsPage();
+    // Captions mode: address the preferred frame first (the playing one), then
+    // fall back to the other registered frames of the tab. A frame can stop
+    // responding between two heartbeats (navigation, embed swapped) while it
+    // is still registered; trying its siblings avoids a dead toolbar button.
+    const candidates = playerRegistry.ranked(tab.id);
+    let delivered = false;
+    for (const frame of candidates) {
+      try {
+        await sendTabMessage(tab.id, { type: 'opendubToolbar' }, frame.frameId);
+        delivered = true;
+        break;
+      } catch (_) {}
     }
+    if (!delivered) chrome.runtime.openOptionsPage();
     return;
   }
   if (activeSession) throw new Error('OpenDub is already capturing another tab. Stop that session first.');
