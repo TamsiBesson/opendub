@@ -53,6 +53,16 @@
         return fresh;
       },
 
+      // All fresh frames of the tab, ordered by preference: the playing frame(s)
+      // first (most recent heartbeat first), then the remaining frames by recency.
+      // Lets a caller fall back to the next frame when the preferred one no
+      // longer responds (e.g. it navigated away between two heartbeats).
+      ranked(tabId, now) {
+        const list = this.frames(tabId, now);
+        const score = (p) => (p.playing ? 1e15 : 0) + p.at;
+        return list.slice().sort((a, b) => score(b) - score(a));
+      },
+
       // The frame to address toolbar and live commands to: the playing frame if
       // one is known, otherwise the most recent heartbeat.
       select(tabId, now) {
