@@ -1,8 +1,8 @@
 // Service worker: provider APIs, the loopback Mistral bridge, tab capture and a local cache.
-importScripts('defaults.js');
+importScripts('defaults.js', 'players.js');
 
 const LIVE_TAB_KEY = 'opendubLiveTabId';
-const players = new Map();
+const playerRegistry = self.OpenDubPlayers.createPlayerRegistry();
 let liveStarting = false;
 
 // The toolbar action is the explicit user gesture required by tabCapture.
@@ -13,7 +13,7 @@ chrome.action.onClicked.addListener((tab) => {
 
 chrome.runtime.onInstalled.addListener((d) => { if (d.reason === 'install') chrome.runtime.openOptionsPage(); });
 chrome.tabs.onRemoved.addListener((tabId) => {
-  players.delete(tabId);
+  playerRegistry.clearTab(tabId);
   stopLive(tabId, 'Tab closed', false).catch(() => {});
 });
 
@@ -55,13 +55,20 @@ async function onAction(tab) {
     return;
   }
   if (settings.audioMode !== 'tab') {
-    const player = registeredPlayer(tab.id);
-    if (!player) { chrome.runtime.openOptionsPage(); return; }
-    try {
-      await sendTabMessage(tab.id, { type: 'opendubToolbar' }, player.frameId);
-    } catch (_) {
-      chrome.runtime.openOptionsPage();
+    // Captions mode: address the preferred frame first (the playing one), then
+    // fall back to the other registered frames of the tab. A frame can stop
+    // responding between two heartbeats (navigation, embed swapped) while it
+    // is still registered; trying its siblings avoids a dead toolbar button.
+    const candidates = playerRegistry.ranked(tab.id);
+    let delivered = false;
+    for (const frame of candidates) {
+      try {
+        await sendTabMessage(tab.id, { type: 'opendubToolbar' }, frame.frameId);
+        delivered = true;
+        break;
+      } catch (_) {}
     }
+    if (!delivered) chrome.runtime.openOptionsPage();
     return;
   }
   if (activeSession) throw new Error('OpenDub is already capturing another tab. Stop that session first.');
@@ -113,10 +120,10 @@ async function notifyLiveError(tabId, err) {
   } catch (_) {}
 }
 
+// Every registered frame of the tab is kept; the playing one is preferred
+// when several YouTube embeds share a tab (e.g. a Udacity lesson page).
 function registeredPlayer(tabId) {
-  const player = players.get(tabId);
-  if (!player || Date.now() - player.at > 15000) return null;
-  return player;
+  return playerRegistry.select(tabId);
 }
 
 async function registerPlayer(payload, sender) {
@@ -124,12 +131,10 @@ async function registerPlayer(payload, sender) {
   const tabId = sender.tab.id;
   const live = await getLiveSession();
   if (live && live.tabId === tabId && live.frameId !== sender.frameId) return false;
-  players.set(tabId, {
-    frameId: sender.frameId,
+  return playerRegistry.register(tabId, sender.frameId, {
     videoId: payload && payload.videoId,
-    at: Date.now()
+    playing: !!(payload && payload.playing)
   });
-  return true;
 }
 
 async function getLiveSession() {

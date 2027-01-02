@@ -12,7 +12,7 @@ This conclusion applies only when the frame itself is a YouTube player. A custom
 
 - `manifest.json` injects both YouTube content-script entries with `all_frames: true` and matches `youtube.com` and `youtube-nocookie.com`.
 - `src/content.js` accepts `/embed/` URLs and renders the player UI inside the matching frame.
-- `src/background.js` records `sender.frameId` when a player registers and addresses toolbar, live-session and audio commands to that frame.
+- `src/background.js` keeps every registered frame of a tab (`src/players.js` registry) and addresses toolbar, live-session and audio commands to the selected frame: the playing frame when one is known, otherwise the most recent heartbeat.
 
 These are useful implementation paths, not evidence that Udacity already works end to end.
 
@@ -23,7 +23,7 @@ These are useful implementation paths, not evidence that Udacity already works e
 3. Confirm that the OpenDub UI appears in the intended iframe and that toolbar commands reach that same `frameId`.
 4. Test the timed-caption path first, with explicit small API calls. Then test pause, seek, rate changes and navigation.
 5. Only afterwards test experimental tab audio. `tabCapture` captures the whole Udacity tab, including other audible page content, and synchronization remains approximate.
-6. Test pages with several simultaneous embeds. The draft currently keeps one registered `frameId` per tab, so active-player selection may need a focused fix before multi-player pages are reliable.
+6. Test pages with several simultaneous embeds. The background script keeps every registered frame and prefers the playing one: each frame sends a heartbeat every ~5 s plus an immediate update on its video's `play`/`pause`/`ended` events (event-driven selection, simulated-tested only). Real multi-frame behavior on Udacity, autoplaying embeds and heartbeat staleness still need Chrome validation.
 
 ## Public Udacity documentation
 
